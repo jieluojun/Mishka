@@ -194,7 +194,13 @@ func runFetchAndValid(
 		// 仅在远程 URL 订阅导入/更新阶段（rawURL 非空）预取 provider；
 		// 编辑器保存本地校验（rawURL 为空）只做内存语法/结构校验，
 		// 避免因 provider 走内部代理解析或不可达而阻塞保存数十秒。
-		return prefetchProviders(ctx, token, cfg, effectiveUA, result, httpProxy, force, rawURL != "")
+		// 仅在远程 URL 订阅导入/更新阶段（rawURL 非空）预取 provider；
+		// 编辑器保存 / 文件导入（rawURL 为空，含内置免流模板——它的「非免节点」file provider
+		// 是用户自填占位，导入时本就不存在）只做内存语法/结构校验，不校验 provider 文件。
+		if rawURL == "" {
+			return nil
+		}
+		return prefetchProviders(ctx, token, cfg, effectiveUA, result, httpProxy, force)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
@@ -448,9 +454,7 @@ func profileProviders(cfg *config.Config) ([]*profileProvider, error) {
 	return providers, nil
 }
 
-// download=false（编辑器保存本地校验）：file provider 照常校验；HTTP provider 一律跳过——
-// 可能指向内部转换服务或不可达主机，不应阻塞保存；订阅导入（download=true）才真正预取。
-func prefetchProviders(ctx context.Context, token int32, cfg *config.Config, userAgent string, result *FetchResult, proxyURL string, refresh, download bool) error {
+func prefetchProviders(ctx context.Context, token int32, cfg *config.Config, userAgent string, result *FetchResult, proxyURL string, refresh bool) error {
 	providers, err := profileProviders(cfg)
 	if err != nil {
 		return err
@@ -467,9 +471,6 @@ func prefetchProviders(ctx context.Context, token int32, cfg *config.Config, use
 		}
 		if p.vehicle.Type() != P.HTTP {
 			required = append(required, p)
-			continue
-		}
-		if !download {
 			continue
 		}
 		// 指定出站的下载由 mihomo 在代理图就绪后发起。

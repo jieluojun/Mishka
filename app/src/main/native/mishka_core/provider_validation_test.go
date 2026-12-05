@@ -135,7 +135,8 @@ func TestProviderRequiredContentsAndFallback(t *testing.T) {
 			if tc.body != "" {
 				writeProviderFixture(t, dir, "resource", tc.body)
 			}
-			_, err := runFetchAndValid(context.Background(), 52, dir, "", false, "", "")
+			// fork：rawURL 为空（编辑器保存 / 文件导入）跳过 provider 校验，故给非空 URL 走预取校验路径
+			_, err := runFetchAndValid(context.Background(), 52, dir, "http://config.invalid/sub", false, "", "")
 			if tc.valid && err != nil || !tc.valid && (err == nil || !strings.Contains(err.Error(), "required-by-name")) {
 				t.Fatalf("valid=%v, err=%v", tc.valid, err)
 			}
