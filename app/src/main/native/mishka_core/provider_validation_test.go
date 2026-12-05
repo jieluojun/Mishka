@@ -149,7 +149,7 @@ func TestProviderFetchRepairsOrRejectsInvalidCache(t *testing.T) {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) }))
 		writeProviderFixture(t, dir, "config.yaml", fmt.Sprintf("proxy-providers:\n  remote: {type: http, url: '%s', path: resource}\n", s.URL))
 		writeProviderFixture(t, dir, "resource", "invalid")
-		_, err := runFetchAndValid(context.Background(), 53, dir, "", false, "", "")
+		_, err := runFetchAndValid(context.Background(), 53, dir, "http://config.invalid/sub", false, "", "")
 		s.Close()
 		if body == testProxyBody && err != nil || body != testProxyBody && (err == nil || !strings.Contains(err.Error(), "remote")) {
 			t.Fatalf("candidate=%q, err=%v", body, err)
@@ -171,7 +171,7 @@ func TestProviderCancellationDrainsPrefetch(t *testing.T) {
 	dir := t.TempDir()
 	writeProviderFixture(t, dir, "config.yaml", fmt.Sprintf("proxy-providers:\n  remote: {type: http, url: '%s', path: resource, payload: [{name: fallback, type: direct}]}\n", s.URL))
 	done := make(chan error, 1)
-	go func() { _, err := runFetchAndValid(ctx, 54, dir, "", false, "", ""); done <- err }()
+	go func() { _, err := runFetchAndValid(ctx, 54, dir, "http://config.invalid/sub", false, "", ""); done <- err }()
 	select {
 	case <-started:
 	case err := <-done:
@@ -402,8 +402,16 @@ rules: ['MATCH,DIRECT']
 	s := &vpnSession{ctx: ctx, cancel: cancel, started: true, cfg: cfg}
 	defer s.stop()
 	s.applyConfig(cfg)
-	proxies := cfg.Providers["remote"].Proxies()
-	if len(proxies) != 1 || proxies[0].Name() != "usable" {
-		t.Fatalf("provider did not load through its named route: %v", proxies)
+	// fork 的 provider 首次加载在后台完成（不阻塞 applyConfig），轮询等待而非立即断言。
+	var proxies []C.Proxy
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		proxies = cfg.Providers["remote"].Proxies()
+		if len(proxies) == 1 && proxies[0].Name() == "usable" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("provider did not load through its named route: %v", proxies)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

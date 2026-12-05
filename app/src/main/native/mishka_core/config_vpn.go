@@ -16,6 +16,7 @@ import (
 	"github.com/metacubex/mihomo/component/age"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/log"
 
 	"mishka_core/overrides"
 )
@@ -228,6 +229,10 @@ func compileRaw(data []byte, override json.RawMessage, dir string) (*config.RawC
 	r.RedirPort, r.TProxyPort, r.RoutingMark, r.ExternalControllerRoutingMark, r.DNS.ListenRoutingMark = 0, 0, 0, 0, 0
 	r.Interface, r.DNS.Listen, r.ShadowSocksConfig, r.VmessConfig = "", "", "", ""
 	if len(r.Listeners)+len(r.Tunnels) != 0 {
+		// VPN 进程不允许实例化任何 listener/tunnel（备用 TUN、系统路由都只能由平台提供）。
+		// ROOT 时代的配置（如内置免流模板的 ebpf-in，通常 enable:false）随 ROOT 运行时一起退役：
+		// 这里剥掉并记录，而不是像上游那样整体拒绝——拒绝会让含 listener 的存量配置
+		// 连导入校验都过不了（静默失败），剥离则两者都安全：executor 根本看不到它们。
 		entries := make([]string, 0, len(r.Listeners)+len(r.Tunnels))
 		for i, listener := range r.Listeners {
 			entry := fmt.Sprintf("listeners[%d]", i)
@@ -239,7 +244,8 @@ func compileRaw(data []byte, override json.RawMessage, dir string) (*config.RawC
 		for i, tunnel := range r.Tunnels {
 			entries = append(entries, fmt.Sprintf("tunnels[%d] (%s -> %s)", i, tunnel.Address, tunnel.Target))
 		}
-		return nil, fmt.Errorf("Android VPN does not support custom listeners or tunnels; remove %s", strings.Join(entries, ", "))
+		log.Warnln("[Config] VPN runtime dropped custom listeners/tunnels: %s", strings.Join(entries, ", "))
+		r.Listeners, r.Tunnels = nil, nil
 	}
 	r.IPTables.Enable, r.NTP.WriteToSystem, r.TuicServer.Enable = false, false, false
 	r.ExternalControllerTLS, r.ExternalControllerUnix, r.ExternalControllerPipe = "", "", ""
