@@ -153,12 +153,20 @@ jobs:
               printf '::error::%s: %s\n' "$f" "${line:0:400}"
             done
           done
-          # go build 的报错格式不固定：失败时把日志末 45 行原样逐行打成 annotation，保证可见
+          # gradle 把错误打在 FAILURE 横幅之前的错误块里：截取 FAILURE 前 90 行中的非 task 行
           for f in build-debug-apk.log build-release-apk.log; do
             [ -s "$f" ] || continue
-            tail -n 45 "$f" | grep -v '^\s*$' | while IFS= read -r line; do
-              printf '::error::TAIL %s: %s\n' "$f" "${line:0:380}"
-            done
+            n=$(grep -n "FAILURE: Build failed" "$f" | head -1 | cut -d: -f1)
+            if [ -n "$n" ]; then
+              start=$((n > 90 ? n - 90 : 1))
+              sed -n "${start},${n}p" "$f" | grep -vE "^\s*> Task|^\s*$|^\[|Execution failed for task" | tail -n 40 | while IFS= read -r line; do
+                printf '::error::CTX %s: %s\n' "$f" "${line:0:380}"
+              done
+            else
+              tail -n 30 "$f" | grep -v '^\s*$' | while IFS= read -r line; do
+                printf '::error::TAIL %s: %s\n' "$f" "${line:0:380}"
+              done
+            fi
           done
           exit 1
 
