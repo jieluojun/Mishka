@@ -79,7 +79,7 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object About : Route
-}
+
     @Serializable
     data class SubscriptionOverrides(val uuid: String) : Route
 
@@ -91,4 +91,5 @@ sealed interface Route : NavKey {
 
     @Serializable
     data class OverrideFileEditor(val id: String) : Route
+}
 
