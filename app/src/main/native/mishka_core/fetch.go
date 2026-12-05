@@ -475,7 +475,7 @@ func prefetchProviders(ctx context.Context, token int32, cfg *config.Config, use
 			continue
 		}
 		// 本机回环地址的 provider 无法（也不应）远程预取，直接跳过
-		if u, err := url.Parse(p.vehicle.URL()); err != nil || u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1" {
+		if u, err := url.Parse(p.vehicle.Url()); err != nil || u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1" {
 			continue
 		}
 		if !refresh && p.validateFile(p.vehicle.Path()) == nil {

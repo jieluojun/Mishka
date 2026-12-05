@@ -49,3 +49,5 @@ local.properties
 
 # Android release outputs (baseline profiles, metadata)
 app/release/
+go.work
+go.work.sum
