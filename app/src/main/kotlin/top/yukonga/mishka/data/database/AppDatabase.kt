@@ -49,7 +49,15 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
-// v6: 恢复覆写选择列（fork 特性保留；v4→v5 曾随上游 VPN-only 移除）
+// v6: 恢复覆写选择列（fork 特性保留；v4→v5 曾随上游 VPN-only 移除）。
+// v4 与 v6 的 schema 逐列一致（4→5 仅 drop 过这两列），因此 4→6 是空迁移——
+// 不能走 4→5→6 链：那会先 drop 再 re-add，把用户已存的覆写选择清空。
+val MIGRATION_4_6 = object : Migration(4, 6) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        // v4 已含 overrideIds / overrideSortPreference，无需任何 DDL。
+    }
+}
+
 val MIGRATION_5_6 = object : Migration(5, 6) {
     override suspend fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE imported ADD COLUMN overrideIds TEXT NOT NULL DEFAULT ''")
