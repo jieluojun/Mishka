@@ -153,20 +153,16 @@ jobs:
               printf '::error::%s: %s\n' "$f" "${line:0:400}"
             done
           done
-          # gradle 把错误打在 FAILURE 横幅之前的错误块里：截取 FAILURE 前 90 行中的非 task 行
+          # 1) 全量搜 kotlin/go 编译错误行（不限窗口）
           for f in build-debug-apk.log build-release-apk.log; do
             [ -s "$f" ] || continue
-            n=$(grep -n "FAILURE: Build failed" "$f" | head -1 | cut -d: -f1)
-            if [ -n "$n" ]; then
-              start=$((n > 90 ? n - 90 : 1))
-              sed -n "${start},${n}p" "$f" | grep -vE "^\s*> Task|^\s*$|^\[|Execution failed for task" | tail -n 40 | while IFS= read -r line; do
-                printf '::error::CTX %s: %s\n' "$f" "${line:0:380}"
-              done
-            else
-              tail -n 30 "$f" | grep -v '^\s*$' | while IFS= read -r line; do
-                printf '::error::TAIL %s: %s\n' "$f" "${line:0:380}"
-              done
-            fi
+            grep -nE "^e: |error: |^w: file.*[Ee]rror|Compilation error|OutOfMemory|Daemon (disappeared|collapsed)|Caused by" "$f" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::ERR %s: %s\n' "$f" "${line:0:380}"
+            done
+            # 2) FAILURE 段原文（含 What went wrong / Caused by）
+            awk '/^FAILURE: Build failed/{on=1} on{print; c++} c>=60{exit}' "$f" | grep -v '^\s*$' | head -30 | while IFS= read -r line; do
+              printf '::error::WHAT %s: %s\n' "$f" "${line:0:380}"
+            done
           done
           exit 1
 
