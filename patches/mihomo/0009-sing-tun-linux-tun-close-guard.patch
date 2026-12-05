@@ -1,0 +1,236 @@
+diff --git a/listener/sing_tun/tun_close_guard_linux.go b/listener/sing_tun/tun_close_guard_linux.go
+new file mode 100644
+index 00000000..ccfaab06
+--- /dev/null
++++ b/listener/sing_tun/tun_close_guard_linux.go
+@@ -0,0 +1,89 @@
++//go:build linux
++
++package sing_tun
++
++import (
++	"os"
++
++	tun "github.com/metacubex/sing-tun"
++)
++
++// closeGuard lets the stack's read loop outlive a close of the tun device it
++// reads from.
++//
++// sing-tun's batchLoopLinux treats only the sing "closed" errnos as terminal
++// and otherwise logs "batch read packet" and retries as fast as the syscall
++// fails. A loop that is busy inside a batch when Close closes the descriptor
++// comes back to a closed number whose errno (EBADF, EBADFD, ENOTSOCK) is none
++// of those, pinning a core and flushing the log until the process dies -- the
++// VPN process cannot stop while its tun read loop is spinning. The darwin
++// guard exists for the same loop shape; linux gets the identical treatment.
++//
++// After Close, guarded reads fail with os.ErrClosed without touching the
++// descriptor, so the loop's next call ends it. A call that passed the check
++// just before Close reaches the syscall on the still-valid descriptor and
++// returns once; the call after it exits.
++func (g *closeGuard) closedRead() bool { return g.closed.Load() }
++
++// preRead fails a call that races the close without touching the descriptor;
++// postRead normalizes whatever errno a call that raced the close came back
++// with, so every loop's "closed" check recognizes it.
++func (g *closeGuard) preRead() error {
++	if g.closed.Load() {
++		return os.ErrClosed
++	}
++	return nil
++}
++
++func (g *closeGuard) postRead(n int, err error) (int, error) {
++	if err != nil && g.closed.Load() {
++		return n, os.ErrClosed
++	}
++	return n, err
++}
++
++// guardedLinuxTun embeds the device so everything the stacks assert for besides
++// LinuxTUN -- GVisorTun for the gvisor and mixed stacks -- is still promoted
++// from it.
++type guardedLinuxTun struct {
++	*tun.NativeTun
++	guard closeGuard
++}
++
++var _ tun.LinuxTUN = (*guardedLinuxTun)(nil)
++
++func (t *guardedLinuxTun) Read(p []byte) (int, error) {
++	if err := t.guard.preRead(); err != nil {
++		return 0, err
++	}
++	return t.guard.postRead(t.NativeTun.Read(p))
++}
++
++func (t *guardedLinuxTun) BatchRead(buffers [][]byte, offset int, readN []int) (int, error) {
++	if err := t.guard.preRead(); err != nil {
++		return 0, err
++	}
++	n, err := t.NativeTun.BatchRead(buffers, offset, readN)
++	return t.guard.postRead(n, err)
++}
++
++func (t *guardedLinuxTun) BatchWrite(buffers [][]byte, offset int) (int, error) {
++	if err := t.guard.preRead(); err != nil {
++		return 0, err
++	}
++	n, err := t.NativeTun.BatchWrite(buffers, offset)
++	return t.guard.postRead(n, err)
++}
++
++func (t *guardedLinuxTun) Close() error {
++	t.guard.closed.Store(true)
++	return t.NativeTun.Close()
++}
++
++// guardTunClose wraps the tun in closeGuard; see there.
++func guardTunClose(device tun.Tun) tun.Tun {
++	if native, isNative := device.(*tun.NativeTun); isNative {
++		return &guardedLinuxTun{NativeTun: native}
++	}
++	return device
++}
+diff --git a/listener/sing_tun/tun_close_guard_linux_test.go b/listener/sing_tun/tun_close_guard_linux_test.go
+new file mode 100644
+index 00000000..26604c98
+--- /dev/null
++++ b/listener/sing_tun/tun_close_guard_linux_test.go
+@@ -0,0 +1,114 @@
++//go:build linux
++
++package sing_tun
++
++import (
++	"errors"
++	"os"
++	"sync/atomic"
++	"syscall"
++	"testing"
++	"time"
++)
++
++// isClosed mirrors the sing error the stacks use to end their loops.
++func isClosed(err error) bool {
++	return errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
++}
++
++func TestGuardPreReadBlocksAfterClose(t *testing.T) {
++	var g closeGuard
++	if err := g.preRead(); err != nil {
++		t.Fatalf("open guard must admit reads: %v", err)
++	}
++	g.closed.Store(true)
++	if err := g.preRead(); !errors.Is(err, os.ErrClosed) {
++		t.Fatalf("closed guard must fail reads with os.ErrClosed, got %v", err)
++	}
++}
++
++// postRead must turn the errnos a raced call comes back with (EBADF, EBADFD,
++// ENOTSOCK) into os.ErrClosed, which the stacks' closed check recognizes.
++func TestGuardPostReadNormalizesClosedErrnos(t *testing.T) {
++	var g closeGuard
++	for _, errno := range []error{syscall.EBADF, syscall.EBADFD, syscall.ENOTSOCK} {
++		n, err := g.postRead(0, errno)
++		if !errors.Is(err, errno) {
++			// An open guard passes raced-errno errors through untouched; the
++			// loop keeps retrying until the guard's close normalizes them.
++			t.Errorf("open guard passthrough %v must stay untouched: got n=%d err=%v", errno, n, err)
++		}
++	}
++	g.closed.Store(true)
++	n, err := g.postRead(7, syscall.EBADF)
++	if n != 7 || !errors.Is(err, os.ErrClosed) {
++		t.Errorf("closed guard postRead: got n=%d err=%v", n, err)
++	}
++	// Open guard passes real traffic through untouched.
++	n, err = g.postRead(3, nil)
++	if n != 3 || err != nil {
++		t.Errorf("open guard postRead success: got n=%d err=%v", n, err)
++	}
++}
++
++// fakeTunRead stands in for the device: once closed, syscalls fail with an
++// errno the loop does not count as closed.
++func fakeTunRead(closed *atomic.Bool) (int, error) {
++	if closed.Load() {
++		return 0, syscall.EBADF
++	}
++	time.Sleep(time.Millisecond)
++	return 1, nil
++}
++
++func TestGuardedReadLoopExitsAfterCloseRace(t *testing.T) {
++	for _, guarded := range []bool{false, true} {
++		var closed atomic.Bool
++		var g closeGuard
++		outcome := make(chan string, 1)
++		go func() {
++			for i := 0; i < 5000000; i++ {
++				// Traffic while the device is open, then the close the loop
++				// races against.
++				if i == 50 {
++					closed.Store(true)
++					if guarded {
++						g.closed.Store(true)
++					}
++				}
++				// A call that passed the guard before the close reaches the
++				// syscall after it; only the normalization makes its errno end
++				// the loop.
++				n, err := fakeTunRead(&closed)
++				if guarded {
++					n, err = g.postRead(n, err)
++				}
++				if err != nil {
++					if isClosed(err) {
++						outcome <- "closed"
++						return
++					}
++					continue // batchLoopLinux: log and retry
++				}
++				if n == 0 {
++					continue
++				}
++			}
++			outcome <- "exhausted" // spun out without ever seeing "closed"
++		}()
++		select {
++		case why := <-outcome:
++			if guarded && why != "closed" {
++				t.Fatalf("guarded loop ended as %q", why)
++			}
++			if !guarded && why == "closed" {
++				t.Error("unguarded loop recognized the close")
++			}
++			// unguarded: exhausted is the expected spin the guard prevents.
++		case <-time.After(2 * time.Second):
++			if guarded {
++				t.Fatal("guarded loop did not exit after close race")
++			}
++		}
++	}
++}
+diff --git a/listener/sing_tun/tun_close_guard_other.go b/listener/sing_tun/tun_close_guard_other.go
+index 026f00b6..ef7f9b5d 100644
+--- a/listener/sing_tun/tun_close_guard_other.go
++++ b/listener/sing_tun/tun_close_guard_other.go
+@@ -1,4 +1,4 @@
+-//go:build !darwin
++//go:build !darwin && !linux
+ 
+ package sing_tun
+ 
+@@ -6,8 +6,8 @@ import (
+ 	tun "github.com/metacubex/sing-tun"
+ )
+ 
+-// guardTunClose is macOS-only: the Linux device reads through its *os.File,
+-// which the runtime poller already fails cleanly once it is closed.
++// guardTunClose is a no-op on platforms without a dedicated guard (see the
++// darwin and linux variants).
+ func guardTunClose(device tun.Tun) tun.Tun {
+ 	return device
+ }

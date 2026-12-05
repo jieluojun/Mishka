@@ -15,6 +15,9 @@ import (
 	"net/netip"
 	"path/filepath"
 	"sync"
+	"time"
+
+	"github.com/metacubex/mihomo/log"
 
 	"mishka_core/embedctx"
 	"github.com/metacubex/mihomo/component/age"
@@ -121,6 +124,10 @@ func mishkaStartVPN(request *C.char, tunFD C.int, httpFD C.int, callbacks C.uint
 	})
 }
 
+// stopGraceBound 兜底上限：停止序列里的 Close/Wait 理论上都响应取消，但任何一处
+// 卡死都不该把「停止」拖成永久挂起（曾表现为 UI 永远停在「停止中」）。
+const stopGraceBound = 15 * time.Second
+
 //export mishkaStopVPN
 func mishkaStopVPN() {
 	sessions.Lock()
@@ -129,8 +136,28 @@ func mishkaStopVPN() {
 		s.cancel()
 	}
 	sessions.Unlock()
-	if s != nil {
+	if s == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
 		s.stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(stopGraceBound):
+		log.Warnln("[VPN] stop did not finish in %s; forcing teardown bookkeeping", stopGraceBound)
+		// 先关 TUN：断流是用户点停止后最直接的诉求，残留读循环也会因设备关闭
+		// 退出（linux 侧 guarded tun 把关闭后的 errno 归一为 os.ErrClosed）。
+		if s.tun != nil {
+			_ = s.tun.Close()
+		}
+		sessions.Lock()
+		if sessions.current == s {
+			sessions.current = nil
+		}
+		sessions.Unlock()
 	}
 }
 
