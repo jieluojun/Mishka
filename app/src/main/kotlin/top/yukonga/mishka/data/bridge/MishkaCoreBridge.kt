@@ -180,7 +180,6 @@ object MishkaCoreBridge {
     private external fun nativeUpdateSystemDns(networkHandle: Long, servers: String): String?
 
     @JvmStatic
-    @JvmStatic
     private external fun nativeReadRuntimeConfigValues(
         workDir: String,
         transform: String,
