@@ -1,4 +1,5 @@
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -7,6 +8,30 @@
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+/* getrandom(2) 只有 API 28+ 的 bionic 头文件声明；更早版本从 /dev/urandom 兜底。 */
+#if defined(__ANDROID_API__) && __ANDROID_API__ < 28
+static ssize_t getrandom(void *buf, size_t buflen, unsigned int flags)
+{
+    (void)flags;
+    ssize_t total = 0;
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    while (total < (ssize_t)buflen)
+    {
+        ssize_t n = read(fd, (char *)buf + total, buflen - (size_t)total);
+        if (n <= 0)
+        {
+            close(fd);
+            return total > 0 ? total : -1;
+        }
+        total += n;
+    }
+    close(fd);
+    return total;
+}
+#endif
 
 #include "libmihomo.h"
 
