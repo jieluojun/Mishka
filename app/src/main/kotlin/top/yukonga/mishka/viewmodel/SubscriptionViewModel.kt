@@ -2,8 +2,6 @@ package top.yukonga.mishka.viewmodel
 
 import android.content.Context
 import androidx.annotation.StringRes
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,7 +28,6 @@ import top.yukonga.mishka.data.repository.ImportProgress
 import top.yukonga.mishka.data.repository.ProfileProcessor
 import top.yukonga.mishka.domain.model.ProfileType
 import top.yukonga.mishka.domain.model.Subscription
-import top.yukonga.mishka.domain.model.TunOverride
 import top.yukonga.mishka.domain.repository.SubscriptionRepository
 import top.yukonga.mishka.platform.ProfileFileManager
 import top.yukonga.mishka.platform.ProxyServiceController
@@ -203,32 +200,6 @@ class SubscriptionViewModel(
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = "")
     }
-
-    /** Read the active profile's effective tun mapping, including age decryption and transforms. */
-    suspend fun readProfileTunConfig(subscriptionId: String): TunOverride? = withContext(Dispatchers.IO) {
-        val subscription = repository.subscriptions.value.firstOrNull { it.id == subscriptionId }
-            ?: repository.getActive()?.takeIf { it.id == subscriptionId }
-            ?: return@withContext null
-        runCatching {
-            val transformPath = transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH)
-            val runtime = MishkaCoreBridge.readRuntimeConfigValues(
-                ProfileFileOps.getSubscriptionDir(context, subscriptionId).absolutePath,
-                transformPath,
-                subscription.ageSecretKey,
-            )
-            val decoded = runtime.tun?.let { element ->
-                runCatching {
-                    Json { ignoreUnknownKeys = true }.decodeFromJsonElement<TunOverride>(element)
-                }.getOrNull()
-            }
-            decoded?.copy(device = decoded.device ?: runtime.tunDevice)
-                ?: runtime.tunDevice?.let { TunOverride(device = it) }
-        }.getOrNull()
-    }
-
-    /** Read only the effective device name when a caller does not need the full tun mapping. */
-    suspend fun readProfileTunDevice(subscriptionId: String): String? =
-        readProfileTunConfig(subscriptionId)?.device?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * Resolve a file proxy provider from the live effective profile rather than guessing its path
