@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -38,7 +35,7 @@ import top.yukonga.mishka.platform.WifiPolicyAction
 import top.yukonga.mishka.platform.WifiPolicyController
 import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
-import top.yukonga.mishka.ui.component.verticalScrollbar
+import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.BackNavigationIcon
 import top.yukonga.mishka.ui.component.CardItem
 import top.yukonga.mishka.ui.component.blur.BlurredBar
@@ -57,10 +54,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.WiFi
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -256,11 +249,8 @@ fun WifiPolicyScreen(
                 }
             },
         ) { innerPadding ->
-            val scrollbarListState = rememberLazyListState()
             LazyColumn(
-                state = scrollbarListState,
                 modifier = Modifier
-                    .verticalScrollbar(scrollbarListState)
                     .fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                     .horizontalCutoutPadding()
@@ -373,7 +363,7 @@ private fun SsidInputRow(
         ) {
             Icon(
                 modifier = Modifier.size(28.dp),
-                imageVector = MiuixIcons.Glass.WiFi,
+                imageVector = AppSymbols.Wifi73Bars,
                 contentDescription = stringResource(R.string.wifi_policy_ssid_scan),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -396,7 +386,7 @@ private fun SsidInputRow(
         ) {
             Icon(
                 modifier = Modifier.size(28.dp),
-                imageVector = MiuixIcons.Glass.Add,
+                imageVector = AppSymbols.Add,
                 contentDescription = stringResource(R.string.wifi_policy_ssid_add),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -420,7 +410,7 @@ private fun SsidListItem(
             ) {
                 Icon(
                     modifier = Modifier.size(28.dp),
-                    imageVector = MiuixIcons.Glass.Delete,
+                    imageVector = AppSymbols.Delete,
                     contentDescription = stringResource(R.string.common_delete),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

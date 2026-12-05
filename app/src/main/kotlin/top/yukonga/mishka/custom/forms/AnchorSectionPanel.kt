@@ -20,11 +20,11 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 
 /**
  * 详情页的「YAML 锚点」区（对齐 mihomo_box `anchorSection`）：一级 = 条目键行 `<<: *name` 合并继承
@@ -99,7 +99,7 @@ internal fun AnchorSectionCard(host: FormHost, topKey: String, base: YPath) {
                     } else {
                         "${activeFields.size} 个字段挂了字段级锚点"
                     },
-                    endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { pickField = true } },
+                    endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { pickField = true } },
                     onClick = { pickField = true },
                 )
                 activeFields.forEach { f ->
@@ -248,7 +248,7 @@ private fun FieldAnchorDialog(
                     title = f.key,
                     summary = fieldAnchorValueText(f) + " · 第 ${f.line1} 行",
                     endActions = {
-                        if (!f.multi) MiniIconButton(MiuixIcons.Delete, "摘除字段锚点") {
+                        if (!f.multi) MiniIconButton(AppSymbols.Delete, "摘除字段锚点") {
                             val out = when {
                                 f.aliasRef != null -> AnchorInheritance.setFieldAlias(
                                     doc, base, f.key, null, FormValues.effectiveText(doc, base + f.key),

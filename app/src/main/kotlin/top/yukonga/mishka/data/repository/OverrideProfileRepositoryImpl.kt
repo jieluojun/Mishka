@@ -160,17 +160,28 @@ class OverrideProfileRepositoryImpl(
     }
 
     private suspend fun validate(subscription: Subscription, replacement: OverrideReplacement?) = withContext(Dispatchers.IO) {
-        val transform = transformWriter.write(subscription, VALIDATE_TRANSFORM, replacement) ?: return@withContext
+        val workDir = fileManager.getImportedDir(subscription.id)
+        val staged = File(workDir, ProfileTransformWriter.RUNTIME_PATH)
+        // fork: 校验与运行时同一套变换。先用独立文件名写出（含 replacement 的）变换快照，
+        // 暂放进订阅目录让内核 compileRaw 在解析前应用（见 config_vpn.go），校验完即清理；
+        // 运行期快照（RUNTIME_PATH）不受影响。
+        val snapshotPath = transformWriter.write(subscription, VALIDATE_TRANSFORM, replacement) ?: return@withContext
         try {
-            MishkaCoreBridge.validateTransform(
-                File(fileManager.getImportedDir(subscription.id)),
-                File(transform),
-                subscription.ageSecretKey,
+            File(snapshotPath).copyTo(staged, overwrite = true)
+            MishkaCoreBridge.fetchAndValid(
+                workDir = workDir.canonicalPath,
+                url = "",
+                force = false,
+                httpProxy = null,
+                userAgent = subscription.userAgent,
+                ageSecretKey = subscription.ageSecretKey,
+                onProgress = {},
             )
         } catch (e: MishkaCoreError) {
             throw ConfigValidationException(e.message.orEmpty().removePrefix("validate config:").trim())
         } finally {
-            File(transform).delete()
+            staged.delete()
+            File(snapshotPath).delete()
         }
     }
 

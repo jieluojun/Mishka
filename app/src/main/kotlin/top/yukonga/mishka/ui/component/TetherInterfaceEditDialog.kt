@@ -28,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.R
-import top.yukonga.mishka.platform.scanTetherInterfacesAsRoot
 import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.blur.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -39,7 +38,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 
 /**
  * 热点接口名编辑对话框。多行 TextField（每行一个接口名）+ [检测当前接口] 辅助按钮。
- * 扫描按钮通过 `su ip -o addr show` 解析当前持有热点私网 IP 的接口，弹二级勾选 Dialog 后覆盖输入框。
+ * 扫描按钮通过 NetworkInterface 枚举本机持有的 IPv4 接口（无需 root），弹二级勾选 Dialog 后覆盖输入框。
  */
 @Composable
 fun TetherInterfaceEditDialog(
@@ -85,7 +84,7 @@ fun TetherInterfaceEditDialog(
             onClick = {
                 scope.launch {
                     showToast(scanningMsg)
-                    val found = withContext(Dispatchers.IO) { scanTetherInterfacesAsRoot() }
+                    val found = withContext(Dispatchers.IO) { scanLocalInterfaces() }
                     if (found.isEmpty()) {
                         showToast(emptyMsg)
                     } else {
@@ -213,6 +212,19 @@ fun tetherInterfaceSummary(value: String): String {
  * 明确纳入：`ap*` / `wlan[1-9]` / `swlan*` / `wlan0_AP` / `rndis*` / `usb*` / `bt-pan`。
  * 其他未识别名保守视为"非热点"，不默认勾选（用户可手动勾）。
  */
+
+/** 枚举本机所有处于 UP 状态且持有 IPv4 地址的接口名（替代旧的 root `ip -o addr show` 扫描）。 */
+private suspend fun scanLocalInterfaces(): List<String> = withContext(Dispatchers.IO) {
+    runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().asSequence()
+            .filter { it.isUp }
+            .filter { n -> n.interfaceAddresses.any { it.address is java.net.Inet4Address } }
+            .map { it.name }
+            .distinct()
+            .toList()
+    }.getOrDefault(emptyList())
+}
+
 private fun isLikelyTetherInterface(name: String): Boolean {
     if (name == "wlan0") return false
     if (name.startsWith("ap")) return true

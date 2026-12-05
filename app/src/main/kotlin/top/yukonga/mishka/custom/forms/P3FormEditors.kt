@@ -47,11 +47,11 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 
 /** DNS 服务器列表：逐条保留原串，点开后可视化拆分或切到原文编辑。 */
 @Composable
@@ -122,9 +122,9 @@ internal fun DnsServerListDialog(
                                 modifier = Modifier.weight(1f),
                                 endActions = {
                                     // 与 mihomo_box 面板一致：行尾 ✎ 编辑 / × 删除，排序改拖把手
-                                    MiniIconButton(MiuixIcons.Edit, "编辑") { editing = index }
+                                    MiniIconButton(Icons.Filled.Edit, "编辑") { editing = index }
                                     Spacer(Modifier.width(8.dp))
-                                    MiniIconButton(MiuixIcons.Delete, "删除") { servers.removeAt(index) }
+                                    MiniIconButton(AppSymbols.Delete, "删除") { servers.removeAt(index) }
                                 },
                             )
                         }
@@ -620,9 +620,9 @@ internal fun FakeIpRulesDialog(
                                 summary = fakeIpRuleSummary(raw),
                                 modifier = Modifier.weight(1f),
                                 endActions = {
-                                    MiniIconButton(MiuixIcons.Edit, "编辑") { editing = index }
+                                    MiniIconButton(Icons.Filled.Edit, "编辑") { editing = index }
                                     Spacer(Modifier.width(8.dp))
-                                    MiniIconButton(MiuixIcons.Delete, "删除") { rules.removeAt(index) }
+                                    MiniIconButton(AppSymbols.Delete, "删除") { rules.removeAt(index) }
                                 },
                             )
                         }
@@ -1009,7 +1009,7 @@ internal fun HeadersEditorDialog(
                             singleLine = true,
                         )
                         Spacer(Modifier.width(4.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") { keys.removeAt(index); values.removeAt(index) }
+                        MiniIconButton(AppSymbols.Delete, "删除") { keys.removeAt(index); values.removeAt(index) }
                     }
                 }
             }
@@ -1120,9 +1120,9 @@ internal fun MapListFieldDialog(
                                 summary = row.values.joinToString(", ").ifBlank { "（空）" },
                                 modifier = Modifier.weight(1f),
                                 endActions = {
-                                    MiniIconButton(MiuixIcons.Edit, "编辑") { editing = index }
+                                    MiniIconButton(Icons.Filled.Edit, "编辑") { editing = index }
                                     Spacer(Modifier.width(8.dp))
-                                    MiniIconButton(MiuixIcons.Delete, "删除") { rows.removeAt(index) }
+                                    MiniIconButton(AppSymbols.Delete, "删除") { rows.removeAt(index) }
                                 },
                             )
                         }
@@ -1190,7 +1190,7 @@ private fun MapListEntryDialog(
                                     title = value,
                                     modifier = Modifier.weight(1f),
                                     endActions = {
-                                        MiniIconButton(MiuixIcons.Delete, "删除") {
+                                        MiniIconButton(AppSymbols.Delete, "删除") {
                                             values = values.toMutableList().also { it.removeAt(index) }
                                         }
                                     },

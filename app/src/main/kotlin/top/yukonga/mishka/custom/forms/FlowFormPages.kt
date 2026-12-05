@@ -42,12 +42,12 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 
 /**
  * P2 的七个「流程页」：出站代理 / 代理集合 / 代理组 / 路由规则 / 规则集合 / 子规则 / 流量隧道。
@@ -183,9 +183,9 @@ private fun SeqListPage(
                             }
                         },
                         endActions = {
-                            MiniIconButton(MiuixIcons.Edit, "编辑") { onOpen(i, node) }
+                            MiniIconButton(Icons.Filled.Edit, "编辑") { onOpen(i, node) }
                             Spacer(Modifier.width(8.dp))
-                            MiniIconButton(MiuixIcons.Delete, "删除") {
+                            MiniIconButton(AppSymbols.Delete, "删除") {
                                 if (onDelete != null) onDelete(i, node) else plainDelete = i
                             }
                         },
@@ -291,13 +291,13 @@ private fun MapListPage(
                 onClick = { onOpen(e.key) },
                 endActions = {
                     // ✎ = 编辑所有配置（点整卡同效）：详情页里改全部字段，改名也在那里
-                    MiniIconButton(MiuixIcons.Edit, "编辑") { onOpen(e.key) }
+                    MiniIconButton(Icons.Filled.Edit, "编辑") { onOpen(e.key) }
                     if (onRename != null) {
                         Spacer(Modifier.width(8.dp))
-                        MiniIconButton(MiuixIcons.Rename, "改名") { renaming = e.key }
+                        MiniIconButton(Icons.Rounded.DriveFileRenameOutline, "改名") { renaming = e.key }
                     }
                     Spacer(Modifier.width(8.dp))
-                    MiniIconButton(MiuixIcons.Delete, "删除") {
+                    MiniIconButton(AppSymbols.Delete, "删除") {
                         if (onDelete != null) onDelete(e.key) else confirmDelete = e.key
                     }
                 },
@@ -780,9 +780,9 @@ private fun ProxyDetailPage(host: FormHost, nav: FormNav, seqPath: YPath, index:
                         (if (node.flow) " · 单行 {…} 写法，新增的键会接在同一行" else ""),
                     onClick = { renaming = true },
                     endActions = {
-                        MiniIconButton(MiuixIcons.Edit, "改名") { renaming = true }
+                        MiniIconButton(Icons.Filled.Edit, "改名") { renaming = true }
                         Spacer(Modifier.width(8.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") {
+                        MiniIconButton(AppSymbols.Delete, "删除") {
                             if (protectedList && name.isNotEmpty()) deleting = startDelete(doc, "proxies", name) else plainDelete = true
                         }
                     },
@@ -811,7 +811,7 @@ private fun ProxyDetailPage(host: FormHost, nav: FormNav, seqPath: YPath, index:
                     title = if (extras.isEmpty()) "没有表单之外的字段" else extras.joinToString(", ") { it.key },
                     summary = "表单未覆盖的官方字段在此补充（YAML 键值），确定后整块并入这一项",
                     onClick = { editOther = true },
-                    endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { editOther = true } },
+                    endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { editOther = true } },
                 )
             }
         },
@@ -1140,9 +1140,9 @@ private fun ProviderDetailPage(host: FormHost, nav: FormNav, name: String) {
                 summary = "`${pathText(base)}` · ${typeLabel(PROVIDER_TYPES, type)} · 点此改名（会同步代理组 use）",
                 onClick = { renaming = true },
                 endActions = {
-                    MiniIconButton(MiuixIcons.Edit, "改名") { renaming = true }
+                    MiniIconButton(Icons.Filled.Edit, "改名") { renaming = true }
                     Spacer(Modifier.width(8.dp))
-                    MiniIconButton(MiuixIcons.Delete, "删除") { deleting = startDelete(doc, "proxy-providers", name) }
+                    MiniIconButton(AppSymbols.Delete, "删除") { deleting = startDelete(doc, "proxy-providers", name) }
                 },
             )
         },
@@ -1177,7 +1177,7 @@ private fun ProviderDetailPage(host: FormHost, nav: FormNav, name: String) {
                             "yq v4 风格子集，逐条顺序执行，作用于单个节点；支持路径赋值 = / |= / del() / select" +
                             (if (inherited && items.isNotEmpty()) "；当前值来自锚点继承，编辑将写穿到锚点定义（所有继承它的条目一起生效）" else ""),
                         onClick = { exprEditor = true },
-                        endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { exprEditor = true } },
+                        endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { exprEditor = true } },
                     )
                 }
                 "provider-file-ops" -> if (type == "file") {
@@ -1343,9 +1343,9 @@ private fun ExprListDialog(items: List<String>, onDismiss: () -> Unit, onCommit:
                             modifier = Modifier.weight(1f),
                         )
                         // 行尾 ✎ 编辑 / × 删除：与 mihomo_box 面板的 `.mini-btn` 同款小图标按钮
-                        MiniIconButton(MiuixIcons.Edit, "编辑") { editing = i }
+                        MiniIconButton(Icons.Filled.Edit, "编辑") { editing = i }
                         Spacer(Modifier.width(8.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") {
+                        MiniIconButton(AppSymbols.Delete, "删除") {
                             val f = local.filterIndexed { j, _ -> j != i }
                             if (onCommit(f)) local = f
                         }
@@ -1597,9 +1597,9 @@ private fun GroupDetailPage(host: FormHost, nav: FormNav, index: Int) {
                     summary = "`${pathText(base)}` · 点此改名（会同步其它代理组成员与规则目标）",
                     onClick = { renaming = true },
                     endActions = {
-                        MiniIconButton(MiuixIcons.Edit, "改名") { renaming = true }
+                        MiniIconButton(Icons.Filled.Edit, "改名") { renaming = true }
                         Spacer(Modifier.width(8.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") {
+                        MiniIconButton(AppSymbols.Delete, "删除") {
                             if (name.isNotEmpty()) deleting = startDelete(doc, "proxy-groups", name) else plainDelete = true
                         }
                     },
@@ -2032,9 +2032,9 @@ private fun RuleProviderDetailPage(host: FormHost, nav: FormNav, name: String) {
                 summary = "`${pathText(base)}` · ${typeLabel(RULE_PROVIDER_TYPES, type)} · 点此改名（会同步 RULE-SET 规则）",
                 onClick = { renaming = true },
                 endActions = {
-                    MiniIconButton(MiuixIcons.Edit, "改名") { renaming = true }
+                    MiniIconButton(Icons.Filled.Edit, "改名") { renaming = true }
                     Spacer(Modifier.width(8.dp))
-                    MiniIconButton(MiuixIcons.Delete, "删除") { deleting = startDelete(doc, "rule-providers", name) }
+                    MiniIconButton(AppSymbols.Delete, "删除") { deleting = startDelete(doc, "rule-providers", name) }
                 },
             )
         },
@@ -2046,7 +2046,7 @@ private fun RuleProviderDetailPage(host: FormHost, nav: FormNav, name: String) {
                         title = "内联规则 payload",
                         summary = "$n 条 · 一行一条（按 behavior 写域名 / CIDR / 经典规则），不带目标策略",
                         onClick = { payloadEditor = true },
-                        endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { payloadEditor = true } },
+                        endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { payloadEditor = true } },
                     )
                 }
                 "rule-provider-file-ops" -> if (type == "file") {
@@ -2298,7 +2298,7 @@ private fun TunnelDetailPage(host: FormHost, nav: FormNav, index: Int) {
                 DetailHeader(
                     title = FormValues.readRaw(doc, base + "address")?.ifBlank { null } ?: "隧道 #${index + 1}",
                     summary = "`${pathText(base)}` · 映射写法（network 按内核要求写成列表）",
-                    endActions = { MiniIconButton(MiuixIcons.Delete, "删除") { deleting = true } },
+                    endActions = { MiniIconButton(AppSymbols.Delete, "删除") { deleting = true } },
                 )
             },
         )
@@ -2319,7 +2319,7 @@ private fun TunnelDetailPage(host: FormHost, nav: FormNav, index: Int) {
             DetailHeader(
                 title = parts?.address ?: "隧道 #${index + 1}",
                 summary = "`${pathText(base)}` · 单行写法：`协议,监听地址,目标地址[,代理]`",
-                endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { editing = true } },
+                endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { editing = true } },
             )
         }
         item {
@@ -2327,7 +2327,7 @@ private fun TunnelDetailPage(host: FormHost, nav: FormNav, index: Int) {
                 title = "原文",
                 summary = raw.ifEmpty { "（空）" } + (if (parts == null) " · 内核认不出这个格式（要 3 或 4 段）" else ""),
                 onClick = { editing = true },
-                endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { editing = true } },
+                endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { editing = true } },
             )
         }
         if (parts != null) {

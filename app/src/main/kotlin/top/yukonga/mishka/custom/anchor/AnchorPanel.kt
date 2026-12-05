@@ -45,17 +45,16 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Location
-import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.scripta.editor.CodeEditorController
 import top.yukonga.scripta.editor.text.TextPosition
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 
 /**
  * 锚点面板（自定义功能，见 mishka-custom/patches）：mihomo_box「工具页 → 锚点面板」的 Android 版。
@@ -163,7 +162,7 @@ fun MishkaAnchorPanel(
             val dismiss = LocalDismissState.current
             IconButton(onClick = { dismiss?.invoke() }) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    imageVector = AppSymbols.Close1,
                     contentDescription = stringResource(R.string.common_close),
                     tint = MiuixTheme.colorScheme.onBackground,
                 )
@@ -495,7 +494,7 @@ private fun AnchorCard(
                 insideMargin = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
                 endActions = {
                     // 与 mihomo_box 面板一致：编辑入口用小图标按钮（✎），不再占一列文字
-                    MiniIconButton(MiuixIcons.Edit, stringResource(R.string.common_edit)) { onEditDef(def.line) }
+                    MiniIconButton(Icons.Filled.Edit, stringResource(R.string.common_edit)) { onEditDef(def.line) }
                 },
                 onClick = { onLocate(def.line) },
             )
@@ -518,9 +517,9 @@ private fun AnchorCard(
                 summary = ref.path + " · " + ref.text.trim(),
                 insideMargin = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                 endActions = {
-                    MiniIconButton(MiuixIcons.Edit, stringResource(R.string.common_edit)) { onEditRef(ref) }
+                    MiniIconButton(Icons.Filled.Edit, stringResource(R.string.common_edit)) { onEditRef(ref) }
                     Spacer(Modifier.width(8.dp))
-                    MiniIconButton(MiuixIcons.Delete, "删除这一行") { onDeleteRef(ref) }
+                    MiniIconButton(AppSymbols.Delete, "删除这一行") { onDeleteRef(ref) }
                 },
                 onClick = { onLocate(ref.line) },
             )
@@ -533,18 +532,18 @@ private fun AnchorCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MiniIconButton(
-                icon = MiuixIcons.Location,
+                icon = Icons.Rounded.LocationOn,
                 contentDescription = "定位",
                 enabled = def != null,
                 modifier = Modifier.weight(1f),
             ) { def?.let { onLocate(it.line) } }
             MiniIconButton(
-                icon = MiuixIcons.Rename,
+                icon = Icons.Rounded.DriveFileRenameOutline,
                 contentDescription = "改名",
                 modifier = Modifier.weight(1f),
             ) { onRename() }
             MiniIconButton(
-                icon = MiuixIcons.Delete,
+                icon = AppSymbols.Delete,
                 contentDescription = stringResource(R.string.common_delete),
                 enabled = def != null && anchor.refs.isEmpty(),
                 modifier = Modifier.weight(1f),
@@ -600,9 +599,9 @@ private fun DanglingCard(
                 summary = ref.path + " · " + ref.text.trim(),
                 insideMargin = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                 endActions = {
-                    MiniIconButton(MiuixIcons.Edit, stringResource(R.string.common_edit)) { onEditRef(ref) }
+                    MiniIconButton(Icons.Filled.Edit, stringResource(R.string.common_edit)) { onEditRef(ref) }
                     Spacer(Modifier.width(8.dp))
-                    MiniIconButton(MiuixIcons.Delete, "删除这一行") { onDeleteRef(ref) }
+                    MiniIconButton(AppSymbols.Delete, "删除这一行") { onDeleteRef(ref) }
                 },
                 onClick = { onLocate(ref.line) },
             )

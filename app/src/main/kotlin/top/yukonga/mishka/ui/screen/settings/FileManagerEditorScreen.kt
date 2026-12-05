@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.R
-import top.yukonga.mishka.data.bridge.MishkaCoreBridge
 import top.yukonga.mishka.platform.ProfileFileManager
 import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
@@ -45,19 +44,20 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.extended.Undo
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.scripta.editor.CodeEditor
 import top.yukonga.scripta.editor.EditorColors
 import top.yukonga.scripta.editor.EditorLanguage
 import top.yukonga.scripta.editor.rememberCodeEditorController
-import top.yukonga.miuix.kmp.icon.glass.Ok as GlassOk
 import top.yukonga.scripta.editor.text.TextPosition
+import kotlinx.coroutines.CancellationException
+import top.yukonga.mishka.service.ProfileFileOps
+import top.yukonga.mishka.ui.component.AppSymbols
+import top.yukonga.mishka.util.describe
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Tune
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -80,12 +80,21 @@ fun FileManagerEditorScreen(
     var savedBaseline by remember(uuid, relativePath) { mutableStateOf("") }
 
     LaunchedEffect(uuid, relativePath, fileManager) {
-        val content = withContext(Dispatchers.IO) {
-            fileManager?.readImportedFile(uuid, relativePath)
-        } ?: ""
-        controller.setDocument(content)
-        savedBaseline = controller.getText()
-        contentLoaded = true
+        if (fileManager == null) return@LaunchedEffect
+        try {
+            val content = withContext(Dispatchers.IO) { fileManager.readImportedFile(uuid, relativePath) }
+            if (content == null) {
+                showToast(context.getString(R.string.file_manager_read_failed, relativePath), long = true)
+            } else {
+                controller.setDocument(content)
+                savedBaseline = controller.getText()
+                contentLoaded = true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            showToast(context.getString(R.string.file_manager_read_failed, e.describe()), long = true)
+        }
     }
     LaunchedEffect(contentLoaded, showConfigFormOnOpen) {
         if (contentLoaded && showConfigFormOnOpen) showFormPanel = true
@@ -144,7 +153,7 @@ fun FileManagerEditorScreen(
                             if (isYamlPath(relativePath)) {
                                 IconButton(onClick = { tidyConfig() }) {
                                     Icon(
-                                        imageVector = MiuixIcons.Sort,
+                                        imageVector = AppSymbols.Sort1,
                                         contentDescription = "整理配置字段顺序",
                                         tint = MiuixTheme.colorScheme.onSurface,
                                     )
@@ -153,7 +162,7 @@ fun FileManagerEditorScreen(
                                 if (controller.isModified) {
                                     IconButton(onClick = { revertChanges() }) {
                                         Icon(
-                                            imageVector = MiuixIcons.Undo,
+                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
                                             contentDescription = "回退修改",
                                             tint = MiuixTheme.colorScheme.onSurface,
                                         )
@@ -167,7 +176,7 @@ fun FileManagerEditorScreen(
                         if (isYamlPath(relativePath)) {
                             IconButton(onClick = { showFormPanel = true }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Tune,
+                                    imageVector = Icons.Rounded.Tune,
                                     contentDescription = stringResource(R.string.subscription_visual_config),
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
@@ -175,56 +184,37 @@ fun FileManagerEditorScreen(
                             // 锚点面板入口保持在原位；用户明确要求不迁移锚点工具。
                             IconButton(onClick = { showAnchorPanel = true }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Link,
+                                    imageVector = Icons.Rounded.Link,
                                     contentDescription = "锚点面板",
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
                             }
                         }
-                        val canSave = controller.isModified && !isSaving && fileManager != null
+                        val canSave = contentLoaded && controller.isModified && !isSaving
                         TopBarIconButton(
                             enabled = canSave,
                             isLoading = isSaving,
-                            glassIcon = MiuixIcons.Glass.GlassOk,
+                            glassIcon = AppSymbols.Ok,
                             contentDescription = stringResource(R.string.file_manager_save),
                             onClick = onSave@{
-                                if (fileManager == null) return@onSave
+                                if (subscriptionViewModel == null) return@onSave
                                 // 版本号与文本必须同刻捕获：校验期间的继续编辑不能被 markSaved 误吞
                                 val version = controller.documentVersion
                                 val savedText = controller.getText()
                                 val newContent = controller.getText(controller.lineEnding)
-                                // 取被编辑订阅的自定义 UA：校验阶段也走 in-process bridge，需要复用同一 UA
-                                // 否则 GeoIP/provider 缺失时下载会用默认 UA 触发服务端拦截
-                                val userAgent = subscriptionViewModel.uiState.value
-                                    .subscriptions
-                                    .find { it.id == uuid }
-                                    ?.userAgent
-                                    .orEmpty()
                                 isSaving = true
                                 scope.launch {
-                                    val err = runCatching {
-                                        saveWithValidation(
-                                            fileManager = fileManager,
-                                            uuid = uuid,
-                                            relativePath = relativePath,
-                                            newContent = newContent,
-                                            userAgent = userAgent,
-                                        )
-                                    }
-                                    isSaving = false
-                                    err.onSuccess { errMsg ->
-                                        if (errMsg == null) {
-                                            controller.markSaved(version)
-                                            savedBaseline = savedText
-                                            showToast(context.getString(R.string.file_manager_saved))
-                                        } else {
-                                            showToast(context.getString(R.string.file_manager_save_failed, errMsg), long = true)
-                                        }
-                                    }.onFailure { t ->
-                                        showToast(
-                                            context.getString(R.string.file_manager_save_failed, t.message ?: "unknown"),
-                                            long = true,
-                                        )
+                                    try {
+                                        subscriptionViewModel.saveEditedFile(uuid, relativePath, newContent, isYamlPath(relativePath))
+                                        controller.markSaved(version)
+                                        savedBaseline = savedText
+                                        showToast(context.getString(R.string.file_manager_saved))
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        showToast(context.getString(R.string.file_manager_save_failed, e.describe()), long = true)
+                                    } finally {
+                                        isSaving = false
                                     }
                                 }
                             },
@@ -288,7 +278,7 @@ fun FileManagerEditorScreen(
                 onClose = { showFormPanel = false },
                 // fileBaseDir = 本订阅 imported/ 目录：file 型合集的源文件上传 / 在线编辑靠它定位落盘；
                 // 不传的话表单里所有相对 path 都无法解析（上传 / 保存会报「缺少订阅目录」）。
-                fileBaseDir = remember(uuid, fileManager) { fileManager?.getImportedDir(uuid) },
+                fileBaseDir = remember(uuid) { ProfileFileOps.getImportedDir(context, uuid) },
             )
         }
     }
@@ -301,36 +291,3 @@ private fun isJavaScriptPath(path: String): Boolean =
     path.endsWith(".js", ignoreCase = true) ||
             path.endsWith(".mjs", ignoreCase = true) ||
             path.endsWith(".cjs", ignoreCase = true)
-
-// 仅校验 YAML（config.yaml / .yml / .yaml），其他文件直接写盘。返回 null 表示通过。
-private suspend fun saveWithValidation(
-    fileManager: ProfileFileManager,
-    uuid: String,
-    relativePath: String,
-    newContent: String,
-    userAgent: String,
-): String? = withContext(Dispatchers.IO) {
-    if (!isYamlPath(relativePath)) {
-        fileManager.writeImportedFile(uuid, relativePath, newContent)
-        return@withContext null
-    }
-    val original = fileManager.readImportedFile(uuid, relativePath)
-    fileManager.writeImportedFile(uuid, relativePath, newContent)
-    val workDir = fileManager.getImportedDir(uuid)
-    val err = runCatching {
-        MishkaCoreBridge.fetchAndValid(
-            workDir = workDir,
-            url = "",
-            force = false,
-            httpProxy = null,
-            userAgent = userAgent,
-            // imported/ 下的 config 已在导入时解密为明文，重校验无需 age 密钥
-            ageSecretKey = "",
-            onProgress = {},
-        )
-    }.exceptionOrNull()?.message
-    if (err != null && original != null) {
-        fileManager.writeImportedFile(uuid, relativePath, original)
-    }
-    err
-}

@@ -1,7 +1,5 @@
 package top.yukonga.mishka.domain.model
 
-import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -12,8 +10,6 @@ data class Subscription(
     val url: String = "",
     val userAgent: String = "",
     val ageSecretKey: String = "",
-    val overrideIds: ImmutableList<String> = persistentListOf(),
-    val overrideSortPreference: ImmutableList<String> = persistentListOf(),
     val interval: Long = 0,
     val upload: Long = 0,
     val download: Long = 0,

@@ -43,11 +43,10 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.popup.WindowDropdownDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
 
 /**
  * 锚点面板的四个子对话框：编辑定义块 / 编辑引用行 / 新建 / 改名，外加删除确认。
@@ -518,7 +517,7 @@ internal fun AnchorDefEditDialog(
                                     minHeight = 32.dp,
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Delete,
+                                        imageVector = AppSymbols.Delete,
                                         contentDescription = "删除这一行",
                                         tint = StatusColors.danger,
                                     )
@@ -587,7 +586,7 @@ internal fun AnchorDefEditDialog(
                                             minHeight = 32.dp,
                                         ) {
                                             Icon(
-                                                imageVector = MiuixIcons.Delete,
+                                                imageVector = AppSymbols.Delete,
                                                 contentDescription = if (isMap) "删除这对键值" else "删除这个值",
                                                 tint = StatusColors.danger,
                                             )
@@ -901,7 +900,7 @@ internal fun AnchorCreateDialog(
                         minHeight = 32.dp,
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Delete,
+                            imageVector = AppSymbols.Delete,
                             contentDescription = "删除这一行",
                             tint = StatusColors.danger,
                         )

@@ -7,32 +7,10 @@ import androidx.core.content.edit
 object StorageKeys {
     // 服务状态
     const val SERVICE_WAS_RUNNING = "service_was_running"
-    const val TUN_MODE = "tun_mode"
-    const val HAS_ROOT = "has_root"
 
     // 打开应用时自动连接。与开机自启（BootStartManager 的组件位）相互独立：后者只在关机前
     // 代理在运行时恢复，这个不看上次状态，只要有可用订阅就启动
     const val AUTO_CONNECT_ON_LAUNCH = "auto_connect_on_launch"
-
-    // ROOT 模式持久化
-    const val ROOT_MIHOMO_PID = "root_mihomo_pid"
-    const val ROOT_MIHOMO_SECRET = "root_mihomo_secret"
-    const val ROOT_START_TIME = "root_start_time"
-    const val ROOT_ACTIVE_SUBSCRIPTION_ID = "root_active_subscription_id"
-    const val ROOT_TUN_DEVICE_ACTIVE = "root_tun_device_active"
-    const val ROOT_CONTROLLER_API_ADDRESS_ACTIVE = "root_controller_api_address_active"
-    const val ROOT_TPROXY_PORT_ACTIVE = "root_tproxy_port_active"
-    const val ROOT_LAST_STOP_CLEAN = "root_last_stop_clean"
-    // Tproxy 分应用名单快照（启动时由 TUN 黑白名单解析写入；attach 与 UID 重解析沿用）
-    const val ROOT_TPROXY_APP_MODE_ACTIVE = "root_tproxy_app_mode_active"
-    const val ROOT_TPROXY_APP_PACKAGES_ACTIVE = "root_tproxy_app_packages_active"
-    const val ROOT_TPROXY_APP_USERS_ACTIVE = "root_tproxy_app_users_active"
-    // 本次 ROOT 进程实际绑定的 loopback DNS 端口；attach 时必须复用，不能重新选端口
-    const val ROOT_DNS_PORT = "root_dns_port"
-
-    // 启动时刻的 boot session 标记，用于 reopen 重连前识别设备是否重启过（重启会杀死 root
-    // mihomo，不能把过期 PID 误当"仍存活"）。判定逻辑见 [BootSession]
-    const val ROOT_BOOT_COUNT = "root_boot_count"
 
     // 订阅
     const val ACTIVE_PROFILE_UUID = "active_profile_uuid"
@@ -68,40 +46,9 @@ object StorageKeys {
     const val APP_PROXY_MODE = "app_proxy_mode"
     const val APP_PROXY_PACKAGES = "app_proxy_packages"
 
-    // ROOT 设置
-    const val ROOT_TUN_DEVICE = "root_tun_device"
-    const val ROOT_TETHER_MODE = "root_tether_mode"
-    const val ROOT_TETHER_IFACES = "root_tether_ifaces"
-
-    // 启动时生效的 tether mode 快照；attach 路径用它判断 app 被杀期间用户是否改过模式
-    const val ROOT_TETHER_MODE_ACTIVE = "root_tether_mode_active"
-
-    // 启动时生效的 ROOT submode 快照（"tun"/"tproxy"）；attach 路径按此与当前 TUN_MODE 比对
-    const val ROOT_SUBMODE_ACTIVE = "root_submode_active"
-
-    // sing-tun jumbo MTU + GSO 开关；默认 true（mtu=9000 + gso=true）
-    // 极端 ROM 下 TUN 到上游分片异常时可关（回退 mtu=1500、gso=false）
-    const val ROOT_TUN_JUMBO_MTU = "root_tun_jumbo_mtu"
-
-    // 仅额外强制重建 ROOT TUN 热点数据规则；DNS 与本机 TPROXY 在 attach 时始终重建。
-    const val ROOT_ATTACH_FORCE_REAPPLY = "root_attach_force_reapply"
-
-    // ROOT 设置 · 系统 IPv6 开关（默认 false = 关闭系统 IPv6，见 service/SystemIpv6.kt）
-    const val ROOT_SYSTEM_IPV6 = "root_system_ipv6"
-
-    // 上次启动时探测 xt_TPROXY 的结果（"true"/"false"/""），仅在 PROXY 或 ROOT TPROXY
-    // 路径下有值。UI 读取此 key 决定是否显示「内核不支持 TPROXY，已降级」告警。
-    // 空串表示「不适用」（BYPASS 模式 / 未启动过 PROXY）。
-    const val ROOT_TPROXY_KERNEL_CAPABLE = "root_tproxy_kernel_capable"
-
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
-    const val PROXY_GROUP_TWO_COLUMN_LAYOUT = "proxy_group_two_column_layout"
-    const val PROXY_GROUP_BY_PROVIDER = "proxy_group_by_provider"
-    const val PROXY_SHOW_FINAL_OUTBOUND = "proxy_show_final_outbound"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"
-    const val PROXY_HIDE_UNAVAILABLE = "proxy_hide_unavailable"
-    const val PROXY_CLOSE_CONNECTIONS_ON_SWITCH = "proxy_close_connections_on_switch"
 
     // 节点单列显示，默认 false（每行 2 个）
     const val PROXY_NODE_SINGLE_COLUMN = "proxy_node_single_column"
@@ -124,9 +71,6 @@ object StorageKeys {
     // 横移返回手势，默认启用；由 AppNavigation 持有状态实时生效，这里只作持久化
     const val SWIPE_DISMISS = "swipe_dismiss"
     const val HIDE_TASK_CARD = "hide_task_card"
-
-    // 一次性迁移标记
-    const val MIGRATION_ROOT_RECLAIM_DONE = "migration_root_reclaim_done"
 
     // WebDAV 备份
     const val WEBDAV_URL = "webdav_url"

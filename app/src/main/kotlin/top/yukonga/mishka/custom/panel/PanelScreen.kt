@@ -58,14 +58,12 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 
 /**
  * 外部面板（Web 界面）——box.app `PanelScreen` 的 Mishka 移植版。
@@ -375,7 +373,7 @@ private fun PanelTopBar(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = MiuixIcons.ChevronBackward,
+                    imageVector = AppSymbols.ChevronBackward,
                     contentDescription = stringResource(R.string.common_back),
                     tint = contentColor,
                 )
@@ -400,7 +398,7 @@ private fun PanelTopBar(
                     )
                 } else {
                     Icon(
-                        imageVector = MiuixIcons.Refresh,
+                        imageVector = AppSymbols.Refresh,
                         contentDescription = stringResource(R.string.common_refresh),
                         tint = contentColor,
                     )
@@ -408,14 +406,14 @@ private fun PanelTopBar(
             }
             IconButton(onClick = onShowPanels) {
                 Icon(
-                    imageVector = MiuixIcons.Tune,
+                    imageVector = Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.panel_title),
                     tint = contentColor,
                 )
             }
             IconButton(onClick = onClear, enabled = clearEnabled) {
                 Icon(
-                    imageVector = MiuixIcons.Delete,
+                    imageVector = AppSymbols.Delete,
                     contentDescription = stringResource(R.string.panel_clear_cache),
                     tint = contentColor,
                 )

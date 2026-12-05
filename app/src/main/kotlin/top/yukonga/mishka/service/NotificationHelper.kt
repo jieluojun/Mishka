@@ -137,11 +137,11 @@ object NotificationHelper {
         )
     }
 
-    fun buildRunningNotification(context: Context, mode: String = "VpnService"): Notification {
+    fun buildRunningNotification(context: Context): Notification {
         return buildNotification(
             context,
             context.getString(R.string.notification_running_title),
-            context.getString(R.string.notification_running_content, mode)
+            context.getString(R.string.notification_running_content)
         )
     }
 

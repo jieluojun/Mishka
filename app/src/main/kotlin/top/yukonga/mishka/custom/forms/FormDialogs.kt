@@ -34,10 +34,9 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
 
 /*
  * 配置表单用到的弹层（和 ConfigFormPanel.kt / FlowFormPages.kt 配套）。
@@ -317,7 +316,7 @@ internal fun ListDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(4.dp))
-                            MiniIconButton(MiuixIcons.Delete, "删除") { items.removeAt(index) }
+                            MiniIconButton(AppSymbols.Delete, "删除") { items.removeAt(index) }
                         }
                     }
                 }
@@ -443,7 +442,7 @@ internal fun MapDialog(
                             singleLine = true,
                         )
                         Spacer(Modifier.width(4.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") {
+                        MiniIconButton(AppSymbols.Delete, "删除") {
                             keys.removeAt(index)
                             values.removeAt(index)
                         }
@@ -514,7 +513,7 @@ internal fun MapListDialog(
                             )
                         }
                         Spacer(Modifier.width(4.dp))
-                        MiniIconButton(MiuixIcons.Delete, "删除") { rows.removeAt(index) }
+                        MiniIconButton(AppSymbols.Delete, "删除") { rows.removeAt(index) }
                     }
                 }
             }
