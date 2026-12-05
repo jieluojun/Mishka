@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import top.yukonga.mishka.data.database.AppDatabase
+import top.yukonga.mishka.data.database.decodeOverrideIds
+import top.yukonga.mishka.data.database.encodeOverrideIds
 import top.yukonga.mishka.data.database.ImportedEntity
 import top.yukonga.mishka.data.database.PendingEntity
 import top.yukonga.mishka.data.database.SelectionEntity
@@ -44,6 +46,8 @@ data class BackupProfile(
     val source: String,
     val userAgent: String = "",
     val ageSecretKey: String = "",
+    val overrideIds: List<String> = emptyList(),
+    val overrideSortPreference: List<String> = emptyList(),
     val interval: Long = 0,
     val upload: Long = 0,
     val download: Long = 0,
@@ -210,17 +214,20 @@ class BackupManager(
 
     private fun ImportedEntity.toBackup() = BackupProfile(
         uuid, name, type.name, source, userAgent, ageSecretKey,
+        overrideIds.decodeOverrideIds(), overrideSortPreference.decodeOverrideIds(),
         interval, upload, download, total, expire, createdAt,
     )
 
     private fun PendingEntity.toBackup() = BackupProfile(
         uuid, name, type.name, source, userAgent, ageSecretKey,
+        overrideIds.decodeOverrideIds(), overrideSortPreference.decodeOverrideIds(),
         interval, upload, download, total, expire, createdAt,
     )
 
     private fun BackupProfile.toImportedEntity(): ImportedEntity? = profileType()?.let {
         ImportedEntity(
             uuid, name, it, source, userAgent, ageSecretKey,
+            overrideIds.encodeOverrideIds(), overrideSortPreference.encodeOverrideIds(),
             interval, upload, download, total, expire, createdAt,
         )
     }
@@ -228,6 +235,7 @@ class BackupManager(
     private fun BackupProfile.toPendingEntity(): PendingEntity? = profileType()?.let {
         PendingEntity(
             uuid, name, it, source, userAgent, ageSecretKey,
+            overrideIds.encodeOverrideIds(), overrideSortPreference.encodeOverrideIds(),
             interval, upload, download, total, expire, createdAt,
         )
     }

@@ -28,6 +28,9 @@ interface SubscriptionRepository {
      */
     suspend fun snapshot(): List<Subscription>
 
+    /** 保存订阅的覆写选择；顺序字段与内容文件一起作为运行时快照。 */
+    suspend fun setOverrideSelection(subscriptionId: String, overrideIds: List<String>, sortPreference: List<String>)
+
     /** 推送 mihomo runtime 聚合后的 live provider 流量；传 null 清空。 */
     fun setLiveProviderInfo(subscriptionId: String?, info: SubscriptionInfo?)
 

@@ -11,6 +11,8 @@ data class Subscription(
     val userAgent: String = "",
     val ageSecretKey: String = "",
     val interval: Long = 0,
+    val overrideIds: ImmutableList<String> = persistentListOf(),
+    val overrideSortPreference: ImmutableList<String> = persistentListOf(),
     val upload: Long = 0,
     val download: Long = 0,
     val total: Long = 0,

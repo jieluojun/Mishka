@@ -12,6 +12,8 @@ data class ImportedEntity(
     val source: String,
     val userAgent: String = "",
     val ageSecretKey: String = "",
+    val overrideIds: String = "",
+    val overrideSortPreference: String = "",
     val interval: Long = 0,
     val upload: Long = 0,
     val download: Long = 0,
