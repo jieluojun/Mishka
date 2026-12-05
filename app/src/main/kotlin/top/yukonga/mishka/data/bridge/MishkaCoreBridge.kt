@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import top.yukonga.mishka.platform.PhysicalNetwork
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,12 +38,27 @@ data class CoreFetchResult(
     val fileName: String = "",
 )
 
+@Serializable
+data class CoreRuntimeConfig(
+    val externalController: String? = null,
+    val secret: String? = null,
+    val tunDevice: String? = null,
+    val tproxyPort: Int? = null,
+    val hasTun: Boolean = false,
+    /** Full effective `tun` mapping after age decryption and subscription transforms. */
+    val tun: JsonElement? = null,
+    val listeners: JsonElement? = null,
+    /** Effective `proxy-providers` map after age decryption and subscription transforms. */
+    val proxyProviders: JsonElement? = null,
+)
+
 class MishkaCoreError(message: String) : RuntimeException(message)
 
 object MishkaCoreBridge {
 
     private val tokenSeq = AtomicInteger(1)
     private val json = Json { ignoreUnknownKeys = true }
+    private val nativeConfigLock = Any()
 
     init {
         // mishka_jni 链接依赖 libmihomo.so 的导出符号，必须先加载。
@@ -64,6 +80,21 @@ object MishkaCoreBridge {
     internal fun mergeSubscriptionInfo(seed: String, destination: String) {
         val result = nativeMergeSubscriptionInfo(seed, destination)
         if (result != "ok") throw MishkaCoreError(result?.removePrefix("error: ") ?: "Could not merge provider quota")
+    }
+
+    /**
+     * Read the values service startup needs from the effective profile: the same age decryption
+     * and optional transform path as the runtime. A missing YAML key is null; an explicit empty value
+     * remains an empty string so callers can distinguish it from a missing key.
+     */
+    fun readRuntimeConfigValues(workDir: String, transformPath: String?, ageSecretKey: String): CoreRuntimeConfig {
+        val raw = synchronized(nativeConfigLock) {
+            nativeReadRuntimeConfigValues(workDir, transformPath.orEmpty(), ageSecretKey)
+        }
+        if (raw.isNullOrEmpty()) throw MishkaCoreError("native returned empty runtime config values")
+        if (raw.startsWith("error:")) throw MishkaCoreError(raw.removePrefix("error:").trim())
+        return runCatching { json.decodeFromString<CoreRuntimeConfig>(raw) }
+            .getOrElse { throw MishkaCoreError("invalid runtime config payload: $raw") }
     }
 
     internal suspend fun fetchAndValid(
@@ -149,6 +180,13 @@ object MishkaCoreBridge {
     private external fun nativeUpdateSystemDns(networkHandle: Long, servers: String): String?
 
     @JvmStatic
+    @JvmStatic
+    private external fun nativeReadRuntimeConfigValues(
+        workDir: String,
+        transform: String,
+        secretKey: String,
+    ): String?
+
     private external fun nativeFetchAndValid(
         workDir: String,
         url: String,

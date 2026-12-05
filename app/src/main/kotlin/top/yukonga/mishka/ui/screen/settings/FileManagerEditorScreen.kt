@@ -278,7 +278,7 @@ fun FileManagerEditorScreen(
                 onClose = { showFormPanel = false },
                 // fileBaseDir = 本订阅 imported/ 目录：file 型合集的源文件上传 / 在线编辑靠它定位落盘；
                 // 不传的话表单里所有相对 path 都无法解析（上传 / 保存会报「缺少订阅目录」）。
-                fileBaseDir = remember(uuid) { ProfileFileOps.getImportedDir(context, uuid) },
+                fileBaseDir = remember(uuid) { ProfileFileOps.getImportedDir(context, uuid).absolutePath },
             )
         }
     }

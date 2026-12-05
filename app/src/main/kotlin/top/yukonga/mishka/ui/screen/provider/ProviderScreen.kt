@@ -113,9 +113,8 @@ private suspend fun resolveProviderFileTarget(
     viewModel: SubscriptionViewModel?,
     name: String,
     subscriptionId: String?,
-    useRootRuntime: Boolean,
 ): ProviderFileTarget? = withContext(Dispatchers.IO) {
-    val source = viewModel?.readProxyProviderFileSource(name, subscriptionId, useRootRuntime)
+            val source = viewModel?.readProxyProviderFileSource(name, subscriptionId)
         ?: return@withContext null
     val profileFile = resolveProviderActionFile(source.profileWorkDir, source.path)
         ?: return@withContext null
@@ -214,8 +213,6 @@ fun ProviderScreen(
                 subscriptionViewModel,
                 name,
                 activeSubscriptionId,
-                // VPN-only：runtime 目录归应用所有，不再有 ROOT runtime 侧
-                useRootRuntime = false,
             )
             fileActionResolving = null
             if (target == null) {

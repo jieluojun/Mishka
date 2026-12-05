@@ -210,7 +210,6 @@ class SubscriptionViewModel(
     suspend fun readProxyProviderFileSource(
         name: String,
         subscriptionId: String?,
-        useRootRuntime: Boolean,
     ): ProxyProviderFileSource? = withContext(Dispatchers.IO) {
         val subscription = if (subscriptionId.isNullOrBlank()) {
             repository.subscriptions.value.firstOrNull { it.isActive } ?: repository.getActive()
@@ -219,23 +218,14 @@ class SubscriptionViewModel(
                 ?: repository.getActive()?.takeIf { it.id == subscriptionId }
                 ?: return@withContext null
         }
-        val profileWorkDir = if (subscription != null) {
-            ProfileFileOps.getSubscriptionDir(context, subscription.id)
+        // VPN-only：runtime 目录归应用所有，直接检查 imported/ 里的有效配置。
+        val configWorkDir = if (subscription != null) {
+            ProfileFileOps.getImportedDir(context, subscription.id)
         } else {
             ConfigGenerator.getWorkDir(context)
         }
-        val runtimeWorkDir = if (useRootRuntime && subscription != null) {
-            ProfileFileOps.getRuntimeDir(context, subscription.id)
-        } else {
-            profileWorkDir
-        }
-        // While ROOT is running, inspect the copied config that mihomo actually started from. If
-        // runtime/ has not been prepared yet, use imported/ so a stopped service can still resolve.
-        val configWorkDir = if (useRootRuntime && subscription != null && File(runtimeWorkDir, "config.yaml").isFile) {
-            runtimeWorkDir
-        } else {
-            profileWorkDir
-        }
+        val profileWorkDir = configWorkDir
+        val runtimeWorkDir = configWorkDir
         val transformPath = try {
             transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH)
         } catch (_: Exception) {
@@ -273,22 +263,7 @@ class SubscriptionViewModel(
         )
     }
 
-    /** App tun edits take priority only when the source cannot be edited or a transform may rewrite it. */
-    suspend fun shouldPreferUserTunOverrides(subscriptionId: String): Boolean = withContext(Dispatchers.IO) {
-        val subscription = repository.subscriptions.value.firstOrNull { it.id == subscriptionId }
-            ?: repository.getActive()?.takeIf { it.id == subscriptionId }
-            ?: return@withContext false
-        val configFile = ProfileFileOps.getSubscriptionConfigFile(context, subscriptionId)
-        val encrypted = runCatching {
-            configFile.isFile && configFile.bufferedReader(Charsets.UTF_8).use { reader ->
-                reader.readLine()?.trim()?.startsWith("-----BEGIN AGE ENCRYPTED FILE-----") == true
-            }
-        }.getOrDefault(false)
-        val transformed = runCatching {
-            transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH) != null
-        }.getOrDefault(subscription.overrideIds.isNotEmpty())
-        encrypted || transformed
-    }
+
 
     /**
      * 取消当前正在进行的订阅 Pipeline（导入 / 更新 / 编辑 / 复制）。
