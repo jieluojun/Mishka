@@ -91,7 +91,7 @@ internal object PanelProxyOverride {
     private suspend fun resolvePort(resolver: SubscriptionProxyResolver): Int? {
         val url = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
             try {
-                resolver.resolve(requireUserToggle = false)
+                resolver.resolveMixedPort()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {

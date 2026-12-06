@@ -8,51 +8,44 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.mishka.R
 import top.yukonga.mishka.domain.model.ProfileType
-import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
-import top.yukonga.mishka.ui.component.verticalScrollbar
 import top.yukonga.mishka.ui.component.BackNavigationIcon
-import top.yukonga.mishka.ui.component.CardItem
 import top.yukonga.mishka.ui.component.blur.BlurredBar
 import top.yukonga.mishka.ui.component.blur.PageBackdropBox
 import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
-import top.yukonga.mishka.ui.component.groupedCardItems
 import top.yukonga.mishka.ui.component.overScrollVertical
 import top.yukonga.mishka.ui.util.horizontalCutoutPadding
 import top.yukonga.mishka.viewmodel.SubscriptionViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-
-private val DigitsOnlyTransformation = InputTransformation {
-    if (asCharSequence().any { !it.isDigit() }) revertAllChanges()
-}
+import androidx.compose.foundation.lazy.rememberLazyListState
+import top.yukonga.mishka.platform.showToast
+import top.yukonga.mishka.ui.component.CardItem
+import top.yukonga.mishka.ui.component.groupedCardItems
+import top.yukonga.mishka.ui.component.verticalScrollbar
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * 订阅编辑页面 —— 编辑名称、URL、自动更新间隔
@@ -74,11 +67,8 @@ fun SubscriptionEditScreen(
     val urlState = key(uuid) { rememberTextFieldState(initialText = subscription?.url ?: "") }
     val userAgentState = key(uuid) { rememberTextFieldState(initialText = subscription?.userAgent ?: "") }
     val ageSecretKeyState = key(uuid) { rememberTextFieldState(initialText = subscription?.ageSecretKey ?: "") }
-    val intervalState = key(uuid) {
-        rememberTextFieldState(
-            initialText = if ((subscription?.interval ?: 0) > 0) ((subscription?.interval ?: 0) / 60000).toString() else "",
-        )
-    }
+    val storedIntervalText = formatSubscriptionInterval(subscription?.interval ?: 0L)
+    val intervalState = key(uuid) { rememberTextFieldState(initialText = storedIntervalText) }
     val name = nameState.text.toString()
     val url = urlState.text.toString()
     val userAgent = userAgentState.text.toString()
@@ -91,11 +81,18 @@ fun SubscriptionEditScreen(
     }
 
     val isFile = subscription.type == ProfileType.File
+    val isIntervalValid = isFile || parseSubscriptionInterval(intervalMinutes) != null
+    var saveError by rememberSaveable(uuid) { mutableStateOf("") }
+    val error = if (isIntervalValid) saveError else stringResource(
+        R.string.subscription_auto_update_invalid,
+        MIN_SUBSCRIPTION_INTERVAL_MINUTES,
+        MAX_SUBSCRIPTION_INTERVAL_MINUTES,
+    )
     val hasChanges = name != subscription.name ||
             url != subscription.url ||
             userAgent.trim() != subscription.userAgent ||
             ageSecretKey.trim() != subscription.ageSecretKey ||
-            intervalMinutes != (if (subscription.interval > 0) (subscription.interval / 60000).toString() else "")
+            (!isFile && intervalMinutes != storedIntervalText)
 
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
@@ -168,7 +165,6 @@ fun SubscriptionEditScreen(
                         SmallTitle(text = stringResource(R.string.subscription_auto_update))
                         TextField(
                             state = intervalState,
-                            inputTransformation = DigitsOnlyTransformation,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             label = stringResource(R.string.subscription_auto_update_placeholder),
                             useLabelAsPlaceholder = true,
@@ -180,46 +176,16 @@ fun SubscriptionEditScreen(
                     }
                 }
 
-                if (uiState.error.isNotEmpty()) {
+                if (error.isNotEmpty()) {
                     item(key = "error") {
-                        Card(
+                        SubscriptionErrorCard(
+                            message = error,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 6.dp),
-                            insideMargin = PaddingValues(16.dp),
-                        ) {
-                            Text(
-                                text = uiState.error,
-                                fontSize = 14.sp,
-                                color = MiuixTheme.colorScheme.primary,
-                            )
-                        }
+                                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                        )
                     }
                 }
-
-                groupedCardItems(
-                    keyPrefix = "subscription_overrides",
-                    outerTopPadding = 6.dp,
-                    outerBottomPadding = 12.dp,
-                    items = listOf(
-                        CardItem("open") {
-                            ArrowPreference(
-                                title = stringResource(R.string.subscription_overrides),
-                                summary = if (subscription.overrideIds.isEmpty()) {
-                                    stringResource(R.string.subscription_override_none)
-                                } else {
-                                    pluralStringResource(
-                                        R.plurals.subscription_override_count,
-                                        subscription.overrideIds.size,
-                                        subscription.overrideIds.size,
-                                    )
-                                },
-                                onClick = onNavigateOverrides,
-                            )
-                        },
-                    ),
-                )
 
                 if (subscription.imported) {
                     groupedCardItems(
@@ -252,8 +218,10 @@ fun SubscriptionEditScreen(
                 item {
                     TextButton(
                         text = stringResource(R.string.common_save),
-                        onClick = {
-                            val intervalMs = (intervalMinutes.toLongOrNull() ?: 0) * 60000
+                        onClick = save@{
+                            val intervalMs = if (isFile) subscription.interval else {
+                                parseSubscriptionInterval(intervalState.text) ?: return@save
+                            }
                             viewModel.editSubscription(
                                 uuid = uuid,
                                 name = name,
@@ -261,10 +229,11 @@ fun SubscriptionEditScreen(
                                 interval = intervalMs,
                                 userAgent = userAgent.trim(),
                                 ageSecretKey = ageSecretKey.trim(),
+                                onError = { saveError = it },
                                 onComplete = onSaved,
                             )
                         },
-                        enabled = hasChanges && !uiState.isLoading && name.isNotBlank(),
+                        enabled = hasChanges && isIntervalValid && !uiState.isLoading && name.isNotBlank(),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier
                             .fillMaxWidth()

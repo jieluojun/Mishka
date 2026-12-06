@@ -1,9 +1,9 @@
 package top.yukonga.mishka.viewmodel
 
-import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.ktor.http.Url
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,28 +20,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import top.yukonga.mishka.R
 import top.yukonga.mishka.data.api.MihomoConnectionManager
 import top.yukonga.mishka.data.api.RuleLatencyTester
 import top.yukonga.mishka.data.repository.OverrideJsonStore
 import top.yukonga.mishka.domain.model.ConnectionInfo
+import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.MihomoConfig
 import top.yukonga.mishka.domain.model.ProvidersResponse
 import top.yukonga.mishka.domain.model.Subscription
 import top.yukonga.mishka.domain.model.SubscriptionInfo
 import top.yukonga.mishka.domain.model.TunOverride
 import top.yukonga.mishka.domain.repository.MihomoRepository
+import top.yukonga.mishka.platform.ExternalProxyAction
+import top.yukonga.mishka.platform.ExternalProxyOutcome
 import top.yukonga.mishka.platform.NetworkAddressType
 import top.yukonga.mishka.platform.PlatformSystemInfo
 import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StartupProgress
-import top.yukonga.mishka.platform.TunMode
 import top.yukonga.mishka.platform.showToast
-import top.yukonga.mishka.service.ActiveProfileRuntimeConfig
 import top.yukonga.mishka.util.FormatUtils
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -55,7 +54,6 @@ data class HomeUiState(
     val isRestarting: Boolean = false,
     val mode: String = "--",
     val tunStack: String = "",
-    val tunMode: TunMode = TunMode.Vpn,
     val ipv6: Boolean = false,
     val config: MihomoConfig? = null,
     val subscription: SubscriptionInfo? = null,
@@ -70,7 +68,6 @@ data class HomeUiState(
     val latencyViaRules: Boolean = true,
     val version: String = "",
     val errorMessage: String = "",
-    val needsVpnPermission: Boolean = false,
 )
 
 @Immutable
@@ -116,13 +113,6 @@ enum class LatencyProbe(val url: String) {
     Google("http://www.google.com/generate_204"),
 }
 
-/** 高频内存快照 */
-@Immutable
-data class MemorySnapshot(
-    val ramUsage: String = "-- MB",
-    val ramTotal: String = "-- MB",
-)
-
 /**
  * 单条连接的瞬时速率，由相邻两次 `/connections` 快照的累计字节差分得出。
  * mihomo 只给累计量，不给速率——长连接的累计值会一直很大，据此排序看不出「此刻谁在跑」。
@@ -136,13 +126,14 @@ data class ConnectionRate(
     val downloadRate: Long,
 )
 
-/** 系统信息快照：网卡 + CPU，2s 一次 */
+/** VPN 网卡与应用进程采样，前台每 2 秒更新。 */
 @Immutable
 data class SystemInfoSnapshot(
     val localIp: String = "--",
     val interfaceName: String = "--",
     val addressType: NetworkAddressType = NetworkAddressType.Unknown,
     val cpuUsage: String = "--%",
+    val memoryPss: String = "--",
 )
 
 class HomeViewModel(
@@ -151,7 +142,6 @@ class HomeViewModel(
     private val connectionManager: MihomoConnectionManager,
     private val latencyTester: RuleLatencyTester,
     private val systemInfo: PlatformSystemInfo,
-    private val context: Context,
     private val getActiveSubscriptionId: () -> String? = { null },
     private val activeSubscription: StateFlow<Subscription?> = MutableStateFlow(null).asStateFlow(),
     private val onLiveProviderInfo: (subscriptionId: String?, info: SubscriptionInfo?) -> Unit = { _, _ -> },
@@ -162,9 +152,6 @@ class HomeViewModel(
 
     private val _speedState = MutableStateFlow(SpeedSnapshot())
     val speedState: StateFlow<SpeedSnapshot> = _speedState.asStateFlow()
-
-    private val _memoryState = MutableStateFlow(MemorySnapshot())
-    val memoryState: StateFlow<MemorySnapshot> = _memoryState.asStateFlow()
 
     private val _systemInfoState = MutableStateFlow(SystemInfoSnapshot())
     val systemInfoState: StateFlow<SystemInfoSnapshot> = _systemInfoState.asStateFlow()
@@ -188,12 +175,11 @@ class HomeViewModel(
     private var prevConnectionAtMillis = 0L
 
     private var repository: MihomoRepository? = null
-    private var latencyJob: Job? = null
     // 运行模式即时切换：过渡态等状态落定后再打 PATCH，期间又点一次就取消上一次
     private var modeApplyJob: Job? = null
+    private var latencyJob: Job? = null
     private var connectionRateJob: Job? = null
     private var trafficJob: Job? = null
-    private var memoryJob: Job? = null
     private var systemInfoJob: Job? = null
     private var runtimeConfigJob: Job? = null
     private var initialLoadJob: Job? = null
@@ -202,9 +188,6 @@ class HomeViewModel(
     private var repositorySubscriptionId: String? = null
     private var startTime: Long = 0
     private var uptimeJob: Job? = null
-    private var mihomoPid: Int = -1
-    private val profileTunWriteMutex = Mutex()
-    private data class TunConfigUpdateOutcome(val encrypted: Boolean = false, val failed: Boolean = false)
 
     /** UI 是否在前台，由 MainActivity 的 onStart/onStop 驱动，门控各轮询循环 */
     private val uiVisible = MutableStateFlow(true)
@@ -213,7 +196,6 @@ class HomeViewModel(
     private var lastErrorToast: String? = null
 
     init {
-        // 状态机仅维护 UI 状态字段（isStarting / isRunning / startTime / mihomoPid / errorMessage）
         // mihomo 客户端实例由 connectionManager 统一持有，HomeViewModel 不自建
         viewModelScope.launch {
             serviceController.status.collect { status ->
@@ -223,7 +205,6 @@ class HomeViewModel(
                             isRunning = false,
                             isStarting = true,
                             isStopping = false,
-                            tunMode = status.tunMode,
                             subscription = activeSubscriptionInfo(),
                         )
                     }
@@ -234,11 +215,9 @@ class HomeViewModel(
                             isStopping = false,
                             isRestarting = false,
                             isRunning = true,
-                            tunMode = status.tunMode,
                             subscription = activeSubscriptionInfo(),
                         )
                         startTime = if (status.startTime > 0) status.startTime else Clock.System.now().toEpochMilliseconds()
-                        mihomoPid = status.mihomoPid
                     }
 
                     ProxyState.Stopping -> {
@@ -274,6 +253,17 @@ class HomeViewModel(
         viewModelScope.launch {
             connectionManager.repository.collect { repo ->
                 repository = repo
+                latencyJob?.cancel()
+                latencyJob = null
+                _uiState.update {
+                    it.copy(
+                        latencyXiaomi = -1,
+                        latencyCloudflare = -1,
+                        latencyGoogle = -1,
+                        latencyViaRules = true,
+                        isTestingLatency = false,
+                    )
+                }
                 if (repo != null) {
                     connectToMihomo()
                 } else {
@@ -302,21 +292,20 @@ class HomeViewModel(
         // 立即用 DB 缓存填充流量栏；provider 流量随后由独立请求覆盖。
         _uiState.value = _uiState.value.copy(subscription = activeSubscriptionInfo())
         startTrafficCollection()
-        startMemoryCollection()
         startSystemInfoCollection()
         startRuntimeConfigRefresh()
         startUptimeCounter()
         initialLoadJob?.cancel()
         initialLoadJob = viewModelScope.launch {
-            loadConfig(repo)
-            if (repository === repo) testLatency()
+            val config = loadConfig(repo)
+            if (repository === repo) startLatencyTest(repo, config?.mixedPort, automatic = true)
         }
         refreshProviderTraffic(repo, subscriptionId)
     }
 
-    private suspend fun loadConfig(repo: MihomoRepository) {
-        repo.getConfig().onSuccess { config ->
-            if (repository !== repo) return@onSuccess
+    private suspend fun loadConfig(repo: MihomoRepository): MihomoConfig? {
+        val config = repo.getConfig().getOrNull()
+        if (config != null && repository === repo) {
             _uiState.update {
                 it.copy(
                     isRunning = true,
@@ -331,6 +320,7 @@ class HomeViewModel(
             if (repository !== repo) return@onSuccess
             _uiState.update { it.copy(version = version.version) }
         }
+        return config
     }
 
     /**
@@ -593,22 +583,9 @@ class HomeViewModel(
             .toPersistentList()
     }
 
-    private fun startMemoryCollection() {
-        memoryJob?.cancel()
-        memoryJob = viewModelScope.launch {
-            repository?.memoryFlow()
-                ?.collect { memory ->
-                    _memoryState.value = MemorySnapshot(
-                        ramUsage = FormatUtils.formatBytes(memory.inuse),
-                        ramTotal = if (memory.oslimit > 0) FormatUtils.formatBytes(memory.oslimit) else "-- MB",
-                    )
-                }
-        }
-    }
-
     /**
      * 轮询骨架：UI 不可见时挂在 [uiVisible] 上。这些循环由 viewModelScope 驱动，
-     * 不感知生命周期——不门控就会在后台持续读 /proc、打本地 HTTP。
+     * 不感知生命周期，门控避免后台持续采样与请求本地 HTTP。
      */
     private fun pollWhileVisible(interval: Duration, block: suspend () -> Unit): Job =
         viewModelScope.launch {
@@ -633,17 +610,16 @@ class HomeViewModel(
     private fun startSystemInfoCollection() {
         systemInfoJob?.cancel()
         systemInfoJob = pollWhileVisible(2000.milliseconds) {
-            val tunMode = serviceController.status.value.tunMode
-            val tunDevice = _uiState.value.config?.tun?.device.orEmpty()
-            // NetworkInterface 枚举与 /proc/<pid>/stat 都是阻塞调用
             val snapshot = withContext(Dispatchers.IO) {
-                val networkInfo = systemInfo.getNetworkInfo(tunMode, tunDevice)
-                val cpu = systemInfo.getCpuUsage(mihomoPid)
+                val networkInfo = systemInfo.getNetworkInfo()
+                val cpu = systemInfo.getCpuUsage()
+                val pss = systemInfo.getMemoryUsageBytes()
                 SystemInfoSnapshot(
                     localIp = networkInfo.localIp,
                     interfaceName = networkInfo.interfaceName,
                     addressType = networkInfo.addressType,
                     cpuUsage = if (cpu >= 0) "${cpu.toInt()}%" else "--%",
+                    memoryPss = if (pss >= 0) FormatUtils.formatBytes(pss) else "--",
                 )
             }
             _systemInfoState.value = snapshot
@@ -673,18 +649,15 @@ class HomeViewModel(
         downHistory.clear()
         trafficSeq = 0
         _speedState.value = SpeedSnapshot()
-        _memoryState.value = MemorySnapshot()
         _systemInfoState.value = SystemInfoSnapshot()
         _uptimeState.value = -1L
     }
 
     fun startProxy() {
-        if (!serviceController.hasVpnPermission()) {
-            _uiState.value = _uiState.value.copy(needsVpnPermission = true)
+        val outcome = serviceController.applyExternalAction(ExternalProxyAction.Start)
+        if (outcome is ExternalProxyOutcome.NeedVpnPermission) {
             serviceController.requestVpnPermission()
-            return
         }
-        serviceController.start(getActiveSubscriptionId())
     }
 
     fun stopProxy() {
@@ -719,11 +692,16 @@ class HomeViewModel(
     private fun persistedMode(): String = overrideStore.load().mode?.takeIf { it.isNotBlank() } ?: "--"
 
     /**
+     * 停止态也可切：写 override 与运行态无关，重启交给 [ProxyServiceController.restartWhenReady]
+     * 判定（Stopped/Error 下什么都不做，下次启动自然读到新值），别退回 `restart()`——
+     * 那会把用户没打算启动的代理拉起来。
+     */
+    /**
      * 切换运行模式（规则 / 全局 / 直连）。
      *
-     * 运行中走一次 `PATCH /configs` 即时生效——对齐 mihomo_box 模块的「运行模式」：内核不重启、
-     * 启动链不重跑、代理不中断；随后在后台断开存量连接，老长连接会按旧模式继续路由几分钟，
-     * 不主动断开的话用户体感就是「点了切换没生效」。停止态只落 override，下次启动自然读到新值；
+     * 运行中走一次 `PATCH /configs` 即时生效——内核不重启、启动链不重跑、代理不中断；
+     * 随后在后台断开存量连接，老长连接会按旧模式继续路由几分钟，不主动断开的话
+     * 用户体感就是「点了切换没生效」。停止态只落 override，下次启动自然读到新值；
      * 启动/停止过渡态等状态落定后再打 PATCH（重启窗口里配置已定型，直接发会被这次重启覆盖）。
      * PATCH 失败才回退一次重启（[ProxyServiceController.restartWhenReady]），保证切换最终生效；
      * 别退回无条件的 `restart()`——那会把用户没打算启动的代理拉起来。
@@ -747,11 +725,7 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * 把运行模式打到正在跑的内核上（PATCH /configs）。
-     * 内核客户端还没建好（Running 刚发布、连接管理器还在建客户端）或 PATCH 失败时回退一次重启
-     * ——切换模式是用户可见的操作，宁可慢一次也不能静默丢失。
-     */
+    /** 把运行模式打到正在跑的内核上（PATCH /configs）；客户端未就绪或失败时回退一次重启。 */
     private suspend fun applyModeToLiveCore(mode: String) {
         val api = repository ?: run {
             serviceController.restartWhenReady(getActiveSubscriptionId())
@@ -765,130 +739,73 @@ class HomeViewModel(
         }
     }
 
-    /** Current app-level TUN device override, used by ROOT settings to show the effective source. */
-    val rootTunDeviceOverride: String?
-        get() = overrideStore.load().tun?.device?.trim()?.takeIf { it.isNotEmpty() }
-
-    /** App-managed tun fields are the writable fallback for encrypted/transformed profiles. */
-    val rootTunOverride: TunOverride?
-        get() = overrideStore.load().tun
-
     fun switchTunStack(stack: String) {
-        // TPROXY / EBPF 模式 tun.enable=false，切 stack 无意义（且不应触发 restart）
-        if (_uiState.value.tunMode == TunMode.RootTproxy ||
-            _uiState.value.tunMode == TunMode.RootEbpf ||
-            stack.isBlank()
-        ) {
-            return
-        }
-        val subscriptionId = getActiveSubscriptionId()
-        viewModelScope.launch {
-            val outcome = persistActiveTunValues(subscriptionId, mapOf("stack" to stack))
-            if (outcome.failed) return@launch
-            if (outcome.encrypted) showToast(context.getString(R.string.tun_profile_encrypted_override))
-            _uiState.update { it.copy(tunStack = stack) }
-            serviceController.restart(subscriptionId)
-        }
-    }
-
-    /** Persist the Root TUN MTU/GSO switch into active-profile tun fields (source or app fallback). */
-    fun setRootTunJumboMtu(enabled: Boolean) {
-        val values = linkedMapOf<String, Any?>(
-            "mtu" to if (enabled) 9000 else 1500,
-            "gso" to enabled,
-            "gso-max-size" to if (enabled) 65535 else null,
-        )
-        val subscriptionId = getActiveSubscriptionId()
-        viewModelScope.launch {
-            val outcome = persistActiveTunValues(subscriptionId, values)
-            if (outcome.encrypted) showToast(context.getString(R.string.tun_profile_encrypted_override))
-        }
-    }
-
-    /**
-     * Update comment-preserving profile YAML when possible. Age ciphertext is immutable, while
-     * selected transforms may rewrite the edited fields; in either case the app override is kept
-     * as the explicit user edit so the next runtime uses the requested value.
-     */
-    private suspend fun persistActiveTunValues(
-        subscriptionId: String?,
-        values: Map<String, Any?>,
-    ): TunConfigUpdateOutcome = profileTunWriteMutex.withLock {
-        val profile = activeSubscription.value?.takeIf { it.id == subscriptionId }
-        val hasTransform = profile?.overrideIds?.isNotEmpty() == true
-        val result = try {
-            withContext(Dispatchers.IO) {
-                ActiveProfileRuntimeConfig.updateTunValues(context, subscriptionId, values)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            showToast(context.getString(R.string.error_save_failed, e.message ?: e.javaClass.simpleName))
-            return@withLock TunConfigUpdateOutcome(failed = true)
-        }
-        val keepAppOverride = result.encrypted || hasTransform
         val current = overrideStore.load()
-        var tun = current.tun ?: TunOverride()
-        if ("stack" in values) tun = tun.copy(stack = if (keepAppOverride) values["stack"] as? String else null)
-        if ("mtu" in values) tun = tun.copy(mtu = if (keepAppOverride) values["mtu"] as? Int else null)
-        if ("gso" in values) tun = tun.copy(gso = if (keepAppOverride) values["gso"] as? Boolean else null)
-        if ("gso-max-size" in values) {
-            tun = tun.copy(gsoMaxSize = if (keepAppOverride) values["gso-max-size"] as? Int else null)
-        }
-        overrideStore.save(current.copy(tun = tun.takeIf { it != TunOverride() }))
-
-        TunConfigUpdateOutcome(encrypted = result.encrypted)
+        val nextTun = (current.tun ?: TunOverride()).copy(stack = stack)
+        overrideStore.save(current.copy(tun = nextTun))
+        _uiState.value = _uiState.value.copy(tunStack = stack)
+        serviceController.restartWhenReady(getActiveSubscriptionId())
     }
 
     fun reloadConfig() {
         serviceController.restart(getActiveSubscriptionId())
     }
 
-    /**
-     * 三个探针一律经 [RuleLatencyTester] 按规则实测；mixed-port 解析不到时退回 GLOBAL 组拨测，
-     * 并置 `latencyViaRules = false` 让 UI 标注，不静默给出误导性数字。
-     */
     fun testLatency() {
+        val repo = repository ?: return
+        startLatencyTest(repo)
+    }
+
+    private fun startLatencyTest(repo: MihomoRepository, initialPort: Int? = null, automatic: Boolean = false) {
         if (latencyJob?.isActive == true) return
-        if (repository == null) return
-        _uiState.value = _uiState.value.copy(isTestingLatency = true)
+        _uiState.update { it.copy(isTestingLatency = true) }
 
         latencyJob = viewModelScope.launch {
             try {
-                // 每个探针自己回报是否走了规则，不共写标志位
-                val viaRules = LatencyProbe.entries.map { probe ->
-                    async {
-                        val delay = latencyTester.measure(probe.url, LATENCY_TIMEOUT_MILLIS)
-                        if (delay == RuleLatencyTester.Unavailable) {
-                            fallbackProbe(probe)
-                            false
-                        } else {
-                            applyLatency(probe, delay)
-                            true
+                val port = initialPort ?: repo.getConfig().getOrElse {
+                    if (it is CancellationException) throw it
+                    return@launch
+                }.mixedPort
+                if (repository !== repo) return@launch
+                val mixedPort = port.takeIf { it in 1..65535 }
+                _uiState.update { it.copy(latencyViaRules = mixedPort != null) }
+                coroutineScope {
+                    for (probe in LatencyProbe.entries) launch {
+                        if (automatic && mixedPort != null) {
+                            repo.awaitStartupEgress(Url(probe.url).host).onFailure {
+                                if (it is CancellationException) throw it
+                            }
+                        }
+                        val delay = measureLatency(repo, mixedPort, probe)
+                        if (repository === repo) {
+                            _uiState.update {
+                                when (probe) {
+                                    LatencyProbe.Xiaomi -> it.copy(latencyXiaomi = delay)
+                                    LatencyProbe.Cloudflare -> it.copy(latencyCloudflare = delay)
+                                    LatencyProbe.Google -> it.copy(latencyGoogle = delay)
+                                }
+                            }
                         }
                     }
-                }.awaitAll()
-                _uiState.value = _uiState.value.copy(latencyViaRules = viaRules.all { it })
+                }
             } finally {
-                _uiState.value = _uiState.value.copy(isTestingLatency = false)
+                if (repository === repo) _uiState.update { it.copy(isTestingLatency = false) }
             }
         }
     }
 
-    /** mixed-port 不可用时的降级：GLOBAL 组拨测，至少能反映节点本身通不通 */
-    private suspend fun fallbackProbe(probe: LatencyProbe) {
-        val result = repository?.getProxyDelay("GLOBAL", probe.url, LATENCY_TIMEOUT_MILLIS.toInt())
-        applyLatency(probe, result?.getOrNull()?.delay ?: -1)
-    }
+    private suspend fun measureLatency(
+        repo: MihomoRepository,
+        mixedPort: Int?,
+        probe: LatencyProbe,
+    ): Int {
+        if (mixedPort != null) return latencyTester.measure(mixedPort, probe.url, LATENCY_TIMEOUT_MILLIS)
 
-    private fun applyLatency(probe: LatencyProbe, delay: Int) {
-        _uiState.update {
-            when (probe) {
-                LatencyProbe.Xiaomi -> it.copy(latencyXiaomi = delay)
-                LatencyProbe.Cloudflare -> it.copy(latencyCloudflare = delay)
-                LatencyProbe.Google -> it.copy(latencyGoogle = delay)
-            }
-        }
+        // 未启用 mixed-port 时仍可拨测 GLOBAL，整轮结果一并标注未经规则。
+        return repo.getProxyDelay("GLOBAL", probe.url, LATENCY_TIMEOUT_MILLIS.toInt()).getOrElse {
+            if (it is CancellationException) throw it
+            return DelayResult.FAILED
+        }.delay
     }
 
     /**
@@ -900,18 +817,13 @@ class HomeViewModel(
         clearProviderTraffic()
         repositorySubscriptionId = null
         trafficJob?.cancel()
-        memoryJob?.cancel()
         systemInfoJob?.cancel()
         runtimeConfigJob?.cancel()
         uptimeJob?.cancel()
-        // 一轮延迟测试最长 5s，不取消的话旧结果会在切换后回写进新订阅的 UI
-        latencyJob?.cancel()
-        _uiState.update { it.copy(isTestingLatency = false) }
         // 旧 client 已被 close，差分基准随之失效
         stopConnectionRateTracking()
         // mihomo 断开时清掉 live provider，订阅页立即回退到 DB 数据
         onLiveProviderInfo(null, null)
-        mihomoPid = -1
     }
 
     companion object {

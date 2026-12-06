@@ -7,7 +7,6 @@ import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.DnsQueryResponse
 import top.yukonga.mishka.domain.model.GroupsResponse
 import top.yukonga.mishka.domain.model.LogMessage
-import top.yukonga.mishka.domain.model.MemoryData
 import top.yukonga.mishka.domain.model.MihomoConfig
 import top.yukonga.mishka.domain.model.MihomoVersion
 import top.yukonga.mishka.domain.model.ProvidersResponse
@@ -25,7 +24,6 @@ interface MihomoRepository {
 
     fun trafficFlow(): Flow<TrafficData>
     fun logsFlow(level: String = "info"): Flow<LogMessage>
-    fun memoryFlow(): Flow<MemoryData>
     fun connectionsFlow(): Flow<ConnectionsResponse>
 
     suspend fun getVersion(): Result<MihomoVersion>
@@ -37,10 +35,14 @@ interface MihomoRepository {
      */
     suspend fun setMode(mode: String): Result<Unit>
 
+    suspend fun awaitStartupEgress(host: String): Result<Unit>
+
     suspend fun getProxies(): Result<ProxiesResponse>
     suspend fun getGroups(): Result<GroupsResponse>
     suspend fun selectProxy(group: String, name: String): Result<Unit>
     suspend fun unfixProxy(group: String): Result<Unit>
+    suspend fun healthCheckGroup(name: String): Result<Unit>
+
     suspend fun getGroupDelay(
         name: String,
         testUrl: String = "http://www.gstatic.com/generate_204",
@@ -49,15 +51,17 @@ interface MihomoRepository {
 
     suspend fun getProxyDelay(
         name: String,
-        testUrl: String = "http://www.gstatic.com/generate_204",
+        testUrl: String,
         timeout: Int = 5000,
+        expectedStatus: String = "",
     ): Result<DelayResult>
 
     suspend fun getProviderProxyDelay(
         provider: String,
         name: String,
-        testUrl: String = "http://www.gstatic.com/generate_204",
+        testUrl: String,
         timeout: Int = 5000,
+        expectedStatus: String = "",
     ): Result<DelayResult>
 
     suspend fun getRules(): Result<RulesResponse>
@@ -69,7 +73,6 @@ interface MihomoRepository {
     suspend fun getRuleProviders(): Result<RuleProvidersResponse>
     suspend fun updateRuleProvider(name: String): Result<Unit>
     suspend fun queryDns(name: String, type: String = "A"): Result<DnsQueryResponse>
-    suspend fun updateSystemDns(servers: List<String>): Result<Unit>
     suspend fun flushFakeIp(): Result<Unit>
     suspend fun flushDnsCache(): Result<Unit>
 

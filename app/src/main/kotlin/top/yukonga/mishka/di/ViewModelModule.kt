@@ -30,7 +30,6 @@ val viewModelModule = module {
             connectionManager = get(),
             latencyTester = get(),
             systemInfo = get(),
-            context = androidContext(),
             getActiveSubscriptionId = { get<SubscriptionRepository>().getActive()?.id },
             activeSubscription = get<SubscriptionRepository>().activeSubscription,
             onLiveProviderInfo = get<SubscriptionRepository>()::setLiveProviderInfo,

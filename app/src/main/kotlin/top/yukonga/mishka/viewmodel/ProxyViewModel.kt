@@ -506,10 +506,14 @@ class ProxyViewModel(
         viewModelScope.launch {
             try {
                 val provider = nodeProviderMap[nodeName]
+                // 上游签名要求显式 testUrl/expectedStatus；沿用节点所属组的配置，缺省回 generate_204。
+                val owningGroup = _uiState.value.groups.firstOrNull { nodeName in it.all }
+                val testUrl = owningGroup?.testUrl.takeUnless { it.isNullOrEmpty() }
+                    ?: "http://www.gstatic.com/generate_204"
                 val result = if (provider != null) {
-                    repo.getProviderProxyDelay(provider, nodeName)
+                    repo.getProviderProxyDelay(provider, nodeName, testUrl)
                 } else {
-                    repo.getProxyDelay(nodeName)
+                    repo.getProxyDelay(nodeName, testUrl)
                 }
                 if (repository !== repo) return@launch
                 val delayValue = result.getOrNull()?.delay?.takeIf { it > 0 } ?: -1

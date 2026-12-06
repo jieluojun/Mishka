@@ -2,8 +2,6 @@ package top.yukonga.mishka.viewmodel
 
 import android.content.Context
 import androidx.annotation.StringRes
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,7 +28,6 @@ import top.yukonga.mishka.data.repository.ImportProgress
 import top.yukonga.mishka.data.repository.ProfileProcessor
 import top.yukonga.mishka.domain.model.ProfileType
 import top.yukonga.mishka.domain.model.Subscription
-import top.yukonga.mishka.domain.model.TunOverride
 import top.yukonga.mishka.domain.repository.SubscriptionRepository
 import top.yukonga.mishka.platform.ProfileFileManager
 import top.yukonga.mishka.platform.ProxyServiceController
@@ -200,36 +197,6 @@ class SubscriptionViewModel(
         _uiState.value = _uiState.value.copy(showAddDialog = false)
     }
 
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(error = "")
-    }
-
-    /** Read the active profile's effective tun mapping, including age decryption and transforms. */
-    suspend fun readProfileTunConfig(subscriptionId: String): TunOverride? = withContext(Dispatchers.IO) {
-        val subscription = repository.subscriptions.value.firstOrNull { it.id == subscriptionId }
-            ?: repository.getActive()?.takeIf { it.id == subscriptionId }
-            ?: return@withContext null
-        runCatching {
-            val transformPath = transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH)
-            val runtime = MishkaCoreBridge.readRuntimeConfigValues(
-                ProfileFileOps.getSubscriptionDir(context, subscriptionId).absolutePath,
-                transformPath,
-                subscription.ageSecretKey,
-            )
-            val decoded = runtime.tun?.let { element ->
-                runCatching {
-                    Json { ignoreUnknownKeys = true }.decodeFromJsonElement<TunOverride>(element)
-                }.getOrNull()
-            }
-            decoded?.copy(device = decoded.device ?: runtime.tunDevice)
-                ?: runtime.tunDevice?.let { TunOverride(device = it) }
-        }.getOrNull()
-    }
-
-    /** Read only the effective device name when a caller does not need the full tun mapping. */
-    suspend fun readProfileTunDevice(subscriptionId: String): String? =
-        readProfileTunConfig(subscriptionId)?.device?.trim()?.takeIf { it.isNotEmpty() }
-
     /**
      * Resolve a file proxy provider from the live effective profile rather than guessing its path
      * from a form default. Native inspection follows the same age-decryption and transform chain as
@@ -239,7 +206,6 @@ class SubscriptionViewModel(
     suspend fun readProxyProviderFileSource(
         name: String,
         subscriptionId: String?,
-        useRootRuntime: Boolean,
     ): ProxyProviderFileSource? = withContext(Dispatchers.IO) {
         val subscription = if (subscriptionId.isNullOrBlank()) {
             repository.subscriptions.value.firstOrNull { it.isActive } ?: repository.getActive()
@@ -248,23 +214,14 @@ class SubscriptionViewModel(
                 ?: repository.getActive()?.takeIf { it.id == subscriptionId }
                 ?: return@withContext null
         }
-        val profileWorkDir = if (subscription != null) {
-            ProfileFileOps.getSubscriptionDir(context, subscription.id)
+        // VPN-only：runtime 目录归应用所有，直接检查 imported/ 里的有效配置。
+        val configWorkDir = if (subscription != null) {
+            ProfileFileOps.getImportedDir(context, subscription.id)
         } else {
             ConfigGenerator.getWorkDir(context)
         }
-        val runtimeWorkDir = if (useRootRuntime && subscription != null) {
-            ProfileFileOps.getRuntimeDir(context, subscription.id)
-        } else {
-            profileWorkDir
-        }
-        // While ROOT is running, inspect the copied config that mihomo actually started from. If
-        // runtime/ has not been prepared yet, use imported/ so a stopped service can still resolve.
-        val configWorkDir = if (useRootRuntime && subscription != null && File(runtimeWorkDir, "config.yaml").isFile) {
-            runtimeWorkDir
-        } else {
-            profileWorkDir
-        }
+        val profileWorkDir = configWorkDir
+        val runtimeWorkDir = configWorkDir
         val transformPath = try {
             transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH)
         } catch (_: Exception) {
@@ -302,22 +259,7 @@ class SubscriptionViewModel(
         )
     }
 
-    /** App tun edits take priority only when the source cannot be edited or a transform may rewrite it. */
-    suspend fun shouldPreferUserTunOverrides(subscriptionId: String): Boolean = withContext(Dispatchers.IO) {
-        val subscription = repository.subscriptions.value.firstOrNull { it.id == subscriptionId }
-            ?: repository.getActive()?.takeIf { it.id == subscriptionId }
-            ?: return@withContext false
-        val configFile = ProfileFileOps.getSubscriptionConfigFile(context, subscriptionId)
-        val encrypted = runCatching {
-            configFile.isFile && configFile.bufferedReader(Charsets.UTF_8).use { reader ->
-                reader.readLine()?.trim()?.startsWith("-----BEGIN AGE ENCRYPTED FILE-----") == true
-            }
-        }.getOrDefault(false)
-        val transformed = runCatching {
-            transformWriter.write(subscription, ProfileTransformWriter.RUNTIME_PATH) != null
-        }.getOrDefault(subscription.overrideIds.isNotEmpty())
-        encrypted || transformed
-    }
+
 
     /**
      * 取消当前正在进行的订阅 Pipeline（导入 / 更新 / 编辑 / 复制）。
@@ -341,10 +283,11 @@ class SubscriptionViewModel(
         interval: Long = 0,
         userAgent: String = "",
         ageSecretKey: String = "",
+        onError: (String) -> Unit,
         onComplete: () -> Unit = {},
     ) {
         hideAddDialog()
-        runPipeline(ProfileOperation.Import, errorKey = R.string.error_import_failed) {
+        runPipeline(ProfileOperation.Import, R.string.error_import_failed, onError) {
             val sub = repository.create(ProfileType.Url, name, url, interval, userAgent, ageSecretKey)
             pendingOnFailure(sub.id) {
                 processor.apply(sub.id, ::reportProgress)
@@ -354,14 +297,18 @@ class SubscriptionViewModel(
     }
 
     /**
-     * 文件导入：create Pending → savePendingConfig → ProfileProcessor.apply（File 类型跳过 fetch）
+     * 文件导入：Pending 与文件内容一并创建，File 类型校验时跳过下载。
      */
-    fun addFromFile(fileName: String, content: String, onComplete: () -> Unit = {}) {
-        runPipeline(ProfileOperation.Import, errorKey = R.string.error_import_failed) {
+    fun addFromFile(
+        fileName: String,
+        content: String,
+        onError: (String) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        runPipeline(ProfileOperation.Import, R.string.error_import_failed, onError) {
             val name = fileName.removeSuffix(".yaml").removeSuffix(".yml")
-            val sub = repository.create(ProfileType.File, name, "")
+            val sub = repository.create(ProfileType.File, name, "", fileContent = content)
             pendingOnFailure(sub.id) {
-                fileManager.savePendingConfig(sub.id, content)
                 processor.apply(sub.id, ::reportProgress)
             }
             onComplete()
@@ -392,10 +339,20 @@ class SubscriptionViewModel(
     fun removeSubscription(id: String, onActiveChanged: () -> Unit = {}) {
         viewModelScope.launch {
             val wasActive = _uiState.value.subscriptions.find { it.id == id }?.isActive == true
-            repository.delete(id)
-            fileManager.deleteDirs(id)
+            try {
+                repository.delete(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = context.getString(R.string.error_delete_failed, e.describe()))
+                return@launch
+            }
             if (wasActive) onActiveChanged()
         }
+    }
+
+    suspend fun saveEditedFile(uuid: String, relativePath: String, content: String, validateYaml: Boolean) {
+        processor.saveEditedFile(uuid, relativePath, content, validateYaml)
     }
 
     fun setActive(id: String): Boolean {
@@ -474,9 +431,10 @@ class SubscriptionViewModel(
         interval: Long,
         userAgent: String,
         ageSecretKey: String,
+        onError: (String) -> Unit,
         onComplete: () -> Unit = {},
     ) {
-        runPipeline(ProfileOperation.Edit, errorKey = R.string.error_save_failed) {
+        runPipeline(ProfileOperation.Edit, R.string.error_save_failed, onError) {
             repository.patch(uuid, name, source, interval, userAgent, ageSecretKey)
             // 校验字段并判定是否需重新拉取：Url 订阅走完整 fetch 管线，File 订阅直接提交
             if (repository.validatePendingForCommit(uuid)) {
@@ -495,17 +453,18 @@ class SubscriptionViewModel(
      *
      * 成功：清 isLoading + importProgress + operation，保留 updateAll 由调用方管理（批量路径自管）。
      * CancellationException：clearProgress → 协程取消传播（外部 cancelCurrentUpdate 已预清）。
-     * 其他异常：context.getString(errorKey, describe) → 写入 error；清 progress。
+     * 其他异常交给发起操作的页面；只有列表操作写入列表错误。
      */
     private fun runPipeline(
         op: ProfileOperation,
         @StringRes errorKey: Int,
+        onError: (String) -> Unit = { _uiState.value = _uiState.value.copy(error = it) },
         block: suspend () -> Unit,
     ) {
         if (isBusy()) return
+        onError("")
         _uiState.value = _uiState.value.copy(
             isLoading = true,
-            error = "",
             importProgress = null,
             operation = op,
         )
@@ -519,6 +478,7 @@ class SubscriptionViewModel(
                 )
             } catch (e: CancellationException) {
                 clearProgress()
+                reportCleanupFailure(e)?.let(onError)
                 throw e
             } catch (e: Throwable) {
                 val message = if (e is ConfigValidationException) {
@@ -530,8 +490,8 @@ class SubscriptionViewModel(
                     isLoading = false,
                     importProgress = null,
                     operation = null,
-                    error = message,
                 )
+                onError(reportCleanupFailure(e)?.let { "$message\n$it" } ?: message)
             } finally {
                 currentJob = null
             }
@@ -563,11 +523,14 @@ class SubscriptionViewModel(
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 runCatching {
                     repository.release(uuid)
-                    fileManager.releasePending(uuid)
-                }
+                }.onFailure { e.addSuppressed(it) }
             }
             throw e
         }
+    }
+
+    private fun reportCleanupFailure(e: Throwable): String? = e.suppressed.firstOrNull()?.let {
+        context.getString(R.string.error_cleanup_failed, it.describe())
     }
 
     private fun isBusy(): Boolean = currentJob?.isActive == true

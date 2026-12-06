@@ -28,6 +28,9 @@ interface SubscriptionRepository {
      */
     suspend fun snapshot(): List<Subscription>
 
+    /** 保存订阅的覆写选择；顺序字段与内容文件一起作为运行时快照。 */
+    suspend fun setOverrideSelection(subscriptionId: String, overrideIds: List<String>, sortPreference: List<String>)
+
     /** 推送 mihomo runtime 聚合后的 live provider 流量；传 null 清空。 */
     fun setLiveProviderInfo(subscriptionId: String?, info: SubscriptionInfo?)
 
@@ -39,9 +42,6 @@ interface SubscriptionRepository {
     /** 立即返回已选订阅 ID，不等待订阅列表 Flow 回填。 */
     fun getActiveId(): String?
 
-    /** 保存订阅选择的覆写 ID 与执行顺序。 */
-    suspend fun setOverrideSelection(subscriptionId: String, overrideIds: List<String>, sortPreference: List<String>)
-
     suspend fun create(
         type: ProfileType,
         name: String,
@@ -49,6 +49,7 @@ interface SubscriptionRepository {
         interval: Long = 0,
         userAgent: String = "",
         ageSecretKey: String = "",
+        fileContent: String? = null,
     ): Subscription
 
     suspend fun patch(

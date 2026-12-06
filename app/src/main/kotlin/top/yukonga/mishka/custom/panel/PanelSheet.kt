@@ -31,10 +31,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.mishka.ui.theme.StatusColors
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.mishka.ui.component.AppSymbols
 
 /**
  * 面板选择/管理的内容（挂在 [top.yukonga.miuix.kmp.window.WindowBottomSheet] 里）。
@@ -167,7 +165,7 @@ private fun PanelRow(
         endActions = {
             if (selected) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    imageVector = AppSymbols.Ok,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
@@ -176,7 +174,7 @@ private fun PanelRow(
             if (!panel.isBuiltIn) {
                 IconButton(onClick = onDelete) {
                     Icon(
-                        imageVector = MiuixIcons.Delete,
+                        imageVector = AppSymbols.Delete,
                         contentDescription = stringResource(R.string.common_delete),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(18.dp),

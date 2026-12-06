@@ -31,9 +31,10 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 
 /**
  * file 类型合集的「源文件」操作（对齐 mihomo_box `fileOpsCtl` 的 Android 版）：上传（SAF，二进制安全，
@@ -147,7 +148,7 @@ internal fun ProviderFileOpsRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(text = "上传", minWidth = 0.dp, onClick = { uploadLauncher.launch(arrayOf("*/*")) })
                     Spacer(Modifier.width(6.dp))
-                    MiniIconButton(MiuixIcons.Edit, "编辑") { tryOpenEdit() }
+                    MiniIconButton(Icons.Filled.Edit, "编辑") { tryOpenEdit() }
                 }
             },
             onClick = { tryOpenEdit() },

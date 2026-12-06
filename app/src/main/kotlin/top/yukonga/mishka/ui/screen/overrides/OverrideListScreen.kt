@@ -56,15 +56,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.MoreCircle
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.icon.glass.Add as GlassAdd
-import top.yukonga.miuix.kmp.icon.glass.Refresh as GlassRefresh
+import top.yukonga.mishka.ui.component.AppSymbols
 
 @Composable
 fun OverrideListScreen(
@@ -93,14 +88,14 @@ fun OverrideListScreen(
                                 TopBarIconButton(
                                     onClick = viewModel::updateAll,
                                     enabled = !state.isLoading,
-                                    glassIcon = MiuixIcons.Glass.GlassRefresh,
+                                    glassIcon = AppSymbols.Refresh,
                                     contentDescription = stringResource(R.string.subscription_update_all),
                                 )
                             }
                             TopBarIconButton(
                                 onClick = { viewModel.clearError(); onAdd() },
                                 enabled = !state.isLoading,
-                                glassIcon = MiuixIcons.Glass.GlassAdd,
+                                glassIcon = AppSymbols.Add,
                                 contentDescription = stringResource(R.string.override_add),
                             )
                         },
@@ -232,7 +227,7 @@ private fun OverrideItem(
             }
             Spacer(Modifier.width(8.dp))
             ItemAction(
-                icon = MiuixIcons.Glass.MoreCircle,
+                icon = AppSymbols.MoreCircle,
                 contentDescription = stringResource(R.string.common_edit),
                 enabled = !isLoading,
                 onClick = onEdit,
@@ -240,7 +235,7 @@ private fun OverrideItem(
             if (profile.isRemote) {
                 Spacer(Modifier.width(8.dp))
                 ItemAction(
-                    icon = MiuixIcons.Glass.Refresh,
+                    icon = AppSymbols.Refresh,
                     contentDescription = stringResource(R.string.common_update),
                     enabled = !isLoading,
                     onClick = onUpdate,
@@ -248,7 +243,7 @@ private fun OverrideItem(
             }
             Spacer(Modifier.width(8.dp))
             ItemAction(
-                icon = MiuixIcons.Glass.Delete,
+                icon = AppSymbols.Delete,
                 contentDescription = stringResource(R.string.common_delete),
                 enabled = !isLoading,
                 onClick = { showDeleteDialog = true },

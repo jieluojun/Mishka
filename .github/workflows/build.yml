@@ -149,8 +149,19 @@ jobs:
           # 关键错误行同时写成 annotation（可经 API 稳定读取）
           for f in download-geo.log build-debug-apk.log build-release-apk.log; do
             [ -s "$f" ] || continue
-            grep -E "e: (file:)?|error: |FAILURE: Build failed|What went wrong|Caused by|Execution failed for task|responded HTTP|is only .* bytes" "$f" | tail -n 40 | while IFS= read -r line; do
+            grep -E "\.go:[0-9]+:[0-9]+:|\.kt:[0-9]+:[0-9]+:|cannot (find|use)|undefined:|no required module|missing go\.sum entry|updates to go\.sum|build command-line-arguments|error: |FAILURE: Build failed|What went wrong|Caused by|Execution failed for task|responded HTTP|is only .* bytes" "$f" | tail -n 40 | while IFS= read -r line; do
               printf '::error::%s: %s\n' "$f" "${line:0:400}"
+            done
+          done
+          # 1) 全量搜 kotlin/go 编译错误行（不限窗口）
+          for f in build-debug-apk.log build-release-apk.log; do
+            [ -s "$f" ] || continue
+            grep -nE "^e: |error: |^w: file.*[Ee]rror|Compilation error|OutOfMemory|Daemon (disappeared|collapsed)|Caused by" "$f" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::ERR %s: %s\n' "$f" "${line:0:380}"
+            done
+            # 2) FAILURE 段原文（含 What went wrong / Caused by）
+            awk '/^FAILURE: Build failed/{on=1} on{print; c++} c>=60{exit}' "$f" | grep -v '^\s*$' | head -30 | while IFS= read -r line; do
+              printf '::error::WHAT %s: %s\n' "$f" "${line:0:380}"
             done
           done
           exit 1

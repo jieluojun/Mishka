@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -38,13 +37,12 @@ import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.NetworkAddressType
-import top.yukonga.mishka.ui.component.verticalScrollbar
+import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.blur.LocalPageBackdrop
 import top.yukonga.mishka.ui.util.sheetContentSafePadding
 import top.yukonga.mishka.ui.util.sheetHeightTransition
 import top.yukonga.mishka.util.FormatUtils
 import top.yukonga.mishka.util.formatIsoTimeRelative
-import top.yukonga.mishka.viewmodel.MemorySnapshot
 import top.yukonga.mishka.viewmodel.ProviderTrafficInfo
 import top.yukonga.mishka.viewmodel.SystemInfoSnapshot
 import top.yukonga.miuix.kmp.basic.Card
@@ -54,28 +52,23 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 
-/** 「概览」分组第二行：本机 IP / 网卡 + 系统占用；标题由 [overviewCardsSection] 的第一行统一给出 */
+/** 「概览」分组第二行：VPN 网卡与应用进程开销。 */
 fun LazyListScope.systemCardsSection(
-    memory: MemorySnapshot = MemorySnapshot(),
     systemInfo: SystemInfoSnapshot = SystemInfoSnapshot(),
 ) {
     item(key = "system_cards") {
-        SystemCardsContent(memory = memory, systemInfo = systemInfo)
+        SystemCardsContent(systemInfo = systemInfo)
     }
 }
 
 @Composable
 internal fun SystemCardsContent(
-    memory: MemorySnapshot = MemorySnapshot(),
     systemInfo: SystemInfoSnapshot = SystemInfoSnapshot(),
 ) {
     Row(
@@ -107,8 +100,6 @@ internal fun SystemCardsContent(
                     when (systemInfo.addressType) {
                         NetworkAddressType.Unknown -> "--"
                         NetworkAddressType.Tun -> "TUN"
-                        NetworkAddressType.Lan -> "LAN"
-                        NetworkAddressType.Wan -> "WAN"
                     },
                 )
             }
@@ -122,27 +113,20 @@ internal fun SystemCardsContent(
                 .fillMaxHeight(),
             insideMargin = PaddingValues(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.home_system),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                BadgeLabel("SYS")
-            }
+            Text(
+                text = stringResource(R.string.home_app_process),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
             InfoRow(
-                "CPU",
+                stringResource(R.string.home_cpu_one_core),
                 systemInfo.cpuUsage,
                 Modifier.padding(top = 8.dp),
             )
             InfoRow(
-                "RAM",
-                memory.ramUsage,
+                stringResource(R.string.home_memory_pss),
+                systemInfo.memoryPss,
                 Modifier.padding(top = 4.dp),
             )
         }
@@ -161,13 +145,14 @@ internal fun SubscriptionTrafficDialog(
     GlassBottomSheet(
         show = show,
         backdrop = LocalPageBackdrop.current,
+        progressiveBlur = true,
         title = stringResource(R.string.home_subscription_provider_traffic),
         onDismissRequest = onDismiss,
         startAction = {
             // 打开弹窗时已自动 GET 重读快照；此按钮触发真实更新（会消耗订阅服务器配额）
             IconButton(onClick = onUpdateAll, enabled = !isLoading) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Refresh,
+                    imageVector = AppSymbols.Refresh,
                     contentDescription = stringResource(R.string.home_provider_update_all),
                     tint = MiuixTheme.colorScheme.onBackground,
                 )
@@ -177,7 +162,7 @@ internal fun SubscriptionTrafficDialog(
             val dismiss = LocalDismissState.current
             IconButton(onClick = { dismiss?.invoke() }) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Close,
+                    imageVector = AppSymbols.Close1,
                     contentDescription = stringResource(R.string.common_close),
                     tint = MiuixTheme.colorScheme.onBackground,
                 )
@@ -208,20 +193,16 @@ internal fun SubscriptionTrafficDialog(
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                else -> {
-                    val listState = rememberLazyListState()
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth().verticalScrollbar(listState),
-                        contentPadding = PaddingValues(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            items = providers,
-                            key = { it.id },
-                        ) { provider ->
-                            ProviderTrafficCard(provider)
-                        }
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        items = providers,
+                        key = { it.id },
+                    ) { provider ->
+                        ProviderTrafficCard(provider)
                     }
                 }
             }

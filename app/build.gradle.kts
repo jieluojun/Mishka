@@ -15,7 +15,6 @@ plugins {
 }
 
 dependencies {
-    coreLibraryDesugaring(libs.desugar.jdk.libs)
     baselineProfile(projects.baselineprofile)
     ksp(libs.androidx.room3.compiler)
     implementation(platform(libs.koin.bom))
@@ -27,15 +26,17 @@ dependencies {
     implementation(libs.bundles.ktor)
     implementation(libs.bundles.miuix)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.webkit)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.webkit)
     implementation(libs.material.icons.extended)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.hiddenapibypass)
     implementation(libs.quickie.bundled)
     implementation(libs.scripta.editor)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(kotlin("test-junit"))
 }
 
 room3 {
@@ -90,7 +91,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
-        // 核心库脱糖：让 java.time / 流等 Java 8+ API 在 API 24-25 上可用（kotlinx-datetime 依赖它）
+        // 核心库脱糖：kotlinx-datetime 等依赖的 java.time 流 API 在低 API 上可用
         isCoreLibraryDesugaringEnabled = true
     }
     defaultConfig {
@@ -240,15 +241,11 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
 
 val mihomoSubmoduleDir = rootProject.layout.projectDirectory.dir("mihomo")
 val mishkaCoreSourceDir = rootProject.layout.projectDirectory.dir("app/src/main/native/mishka_core")
-// Mishka runs mihomo as a standalone child/root process and does not install CMFA's
-// package-name callback. The cmfa tag would therefore skip Linux socket-owner lookup and leave
-// metadata.Uid=0, making PROCESS-NAME rules miss in both VPN and ROOT modes.
-val mihomoBuildTags = listOf("mishka", "with_gvisor", "with_ebpf")
+val mihomoBuildTags = listOf("cmfa", "mishka", "with_gvisor", "with_ebpf")
 val mihomoVersion = providers.gradleProperty("mihomo.version").orElse("dev").get()
 val mihomoVersionPath = "github.com/metacubex/mihomo/constant.Version"
 val ndkDirectoryProvider = androidComponents.sdkComponents.ndkDirectory
 
-// 编译 libmihomo.so（JNI + runtime wrapper 共用）
 val buildMihomoTasks = supportedAbis.map { abi ->
     val suffix = abi.replace("-", "_")
     tasks.register<GoBuildTask>("buildMihomo_$suffix") {

@@ -46,17 +46,15 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.scripta.editor.CodeEditorController
 import top.yukonga.scripta.editor.text.TextPosition
+import top.yukonga.mishka.ui.component.AppSymbols
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 
 /**
  * 配置表单面板（自定义功能，见 mishka-custom/FORMS.md）：mihomo_box「配置页」的 Android 版。
@@ -112,12 +110,12 @@ fun MishkaConfigFormPanel(
         title = route?.let { routeTitle(it, doc) } ?: "配置表单",
         onDismissRequest = onClose,
         startAction = if (route == null) null else {
-            { IconButton(onClick = { nav.pop() }) { Icon(MiuixIcons.Back, "返回", tint = MiuixTheme.colorScheme.onBackground) } }
+            { IconButton(onClick = { nav.pop() }) { Icon(AppSymbols.ChevronBackward, "返回", tint = MiuixTheme.colorScheme.onBackground) } }
         },
         endAction = {
             val dismiss = LocalDismissState.current
             IconButton(onClick = { dismiss?.invoke() }) {
-                Icon(MiuixIcons.Close, "关闭", tint = MiuixTheme.colorScheme.onBackground)
+                Icon(AppSymbols.Close1, "关闭", tint = MiuixTheme.colorScheme.onBackground)
             }
         },
     ) {
@@ -448,7 +446,7 @@ private fun FormHub(doc: YamlDoc, fileName: String, onOpen: (FormRoute) -> Unit)
                     summary = sub,
                     endActions = {
                         Icon(
-                            imageVector = MiuixIcons.Edit,
+                            imageVector = Icons.Filled.Edit,
                             contentDescription = "编辑",
                             tint = MiuixTheme.colorScheme.primary,
                         )
@@ -597,9 +595,9 @@ private fun ListenerListPage(host: FormHost, nav: FormNav) {
                             endActions = {
                                 // 与 mihomo_box 面板一致：行尾 ✎ 编辑 / × 删除两个图标按钮，
                                 // 不再把「上移 / 下移 / 删除」藏进「⋯」菜单（排序改拖把手）
-                                MiniIconButton(MiuixIcons.Edit, "编辑") { nav.push(FormRoute.Listener(index)) }
+                                MiniIconButton(Icons.Filled.Edit, "编辑") { nav.push(FormRoute.Listener(index)) }
                                 Spacer(Modifier.width(8.dp))
-                                MiniIconButton(MiuixIcons.Delete, "删除") { deleting = index }
+                                MiniIconButton(AppSymbols.Delete, "删除") { deleting = index }
                             },
                         )
                     }
@@ -675,7 +673,7 @@ private fun ListenerDetailsPage(index: Int, host: FormHost, nav: FormNav) {
                 title = "协议类型：${type.ifBlank { "未知" }}",
                 summary = if (type == "ebpf") "仅定制内核支持；保存配置后由内核校验生效。" else "通用监听参数可视化编辑；未列出的高级键会原样保留。",
                 endActions = {
-                    MiniIconButton(MiuixIcons.Delete, "删除") {
+                    MiniIconButton(AppSymbols.Delete, "删除") {
                         host.removeItem(listOf("listeners"), index, "监听器")
                         nav.pop()
                     }
@@ -731,7 +729,7 @@ private fun ListenerDetailsPage(index: Int, host: FormHost, nav: FormNav) {
                             else -> "未设置"
                         },
                         onClick = { usersEdit = true },
-                        endActions = { MiniIconButton(MiuixIcons.Edit, "编辑") { usersEdit = true } },
+                        endActions = { MiniIconButton(Icons.Filled.Edit, "编辑") { usersEdit = true } },
                     )
                 }
             },
@@ -1292,7 +1290,7 @@ internal fun FieldRow(
                     else -> if (tri) {
                         TextButton(text = "选择", onClick = { openEditor() })
                     } else {
-                        MiniIconButton(MiuixIcons.Edit, "编辑") { openEditor() }
+                        MiniIconButton(Icons.Filled.Edit, "编辑") { openEditor() }
                     }
                 }
             },

@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +34,7 @@ import top.yukonga.mishka.R
 import top.yukonga.mishka.domain.model.ProfileType
 import top.yukonga.mishka.domain.model.Subscription
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
-import top.yukonga.mishka.ui.component.verticalScrollbar
+import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.GlassDialogTextButton
 import top.yukonga.mishka.ui.component.TopBarIconButton
 import top.yukonga.mishka.ui.component.blur.BlurredBar
@@ -59,16 +58,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.MoreCircle
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.icon.glass.Add as GlassAdd
-import top.yukonga.miuix.kmp.icon.glass.Refresh as GlassRefresh
 
 /**
  * 订阅列表页面
@@ -86,7 +79,7 @@ fun SubscriptionScreen(
         uiState = uiState,
         bottomPadding = bottomPadding,
         onUpdateAll = { viewModel.updateAllSubscriptions() },
-        onNavigateAdd = { viewModel.clearError(); onNavigateAdd() },
+        onNavigateAdd = onNavigateAdd,
         onSelect = { id ->
             if (viewModel.setActive(id)) {
                 onActiveChanged?.invoke()
@@ -129,13 +122,13 @@ private fun SubscriptionScreenContent(
                             TopBarIconButton(
                                 onClick = onUpdateAll,
                                 enabled = !uiState.isLoading,
-                                glassIcon = MiuixIcons.Glass.GlassRefresh,
+                                glassIcon = AppSymbols.Refresh,
                                 contentDescription = stringResource(R.string.subscription_update_all),
                             )
                         }
                         TopBarIconButton(
                             onClick = onNavigateAdd,
-                            glassIcon = MiuixIcons.Glass.GlassAdd,
+                            glassIcon = AppSymbols.Add,
                             contentDescription = stringResource(R.string.subscription_add),
                         )
                     },
@@ -143,12 +136,9 @@ private fun SubscriptionScreenContent(
             }
         },
     ) { innerPadding ->
-        val scrollbarListState = rememberLazyGridState()
         LazyVerticalGrid(
-            state = scrollbarListState,
             columns = GridCells.Adaptive(minSize = 320.dp),
             modifier = Modifier
-                .verticalScrollbar(scrollbarListState)
                 .fillMaxSize()
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                 .horizontalCutoutPadding()
@@ -339,7 +329,7 @@ private fun SubscriptionItem(
             ) {
                 Icon(
                     modifier = Modifier.size(20.dp),
-                    imageVector = MiuixIcons.Glass.MoreCircle,
+                    imageVector = AppSymbols.MoreCircle,
                     contentDescription = stringResource(R.string.common_edit),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -354,7 +344,7 @@ private fun SubscriptionItem(
             ) {
                 Icon(
                     modifier = Modifier.size(20.dp),
-                    imageVector = MiuixIcons.Glass.Refresh,
+                    imageVector = AppSymbols.Refresh,
                     contentDescription = stringResource(R.string.common_update),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -368,7 +358,7 @@ private fun SubscriptionItem(
             ) {
                 Icon(
                     modifier = Modifier.size(20.dp),
-                    imageVector = MiuixIcons.Glass.Delete,
+                    imageVector = AppSymbols.Delete,
                     contentDescription = stringResource(R.string.common_delete),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

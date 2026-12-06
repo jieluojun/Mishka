@@ -24,6 +24,7 @@ import top.yukonga.mishka.R
 import top.yukonga.mishka.domain.model.OverrideFormat
 import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
+import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.TopBarIconButton
 import top.yukonga.mishka.ui.component.blur.BlurredBar
 import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
@@ -35,12 +36,10 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.scripta.editor.CodeEditor
 import top.yukonga.scripta.editor.EditorColors
 import top.yukonga.scripta.editor.EditorLanguage
 import top.yukonga.scripta.editor.rememberCodeEditorController
-import top.yukonga.miuix.kmp.icon.glass.Ok as GlassOk
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -84,7 +83,7 @@ fun OverrideFileEditorScreen(
                         TopBarIconButton(
                             enabled = canSave,
                             isLoading = saving || state.isLoading,
-                            glassIcon = MiuixIcons.Glass.GlassOk,
+                            glassIcon = AppSymbols.Ok,
                             contentDescription = stringResource(R.string.common_save),
                             onClick = {
                                 val version = controller.documentVersion

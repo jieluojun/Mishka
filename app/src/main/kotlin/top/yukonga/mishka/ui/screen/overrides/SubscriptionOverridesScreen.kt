@@ -51,12 +51,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.CollapseList
-import top.yukonga.miuix.kmp.icon.glass.ExpandList
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.icon.glass.Ok as GlassOk
+import top.yukonga.mishka.ui.component.AppSymbols
 
 @Composable
 fun SubscriptionOverridesScreen(
@@ -114,7 +111,7 @@ fun SubscriptionOverridesScreen(
                         TopBarIconButton(
                             enabled = canSave,
                             isLoading = overrideState.isLoading,
-                            glassIcon = MiuixIcons.Glass.GlassOk,
+                            glassIcon = AppSymbols.Ok,
                             contentDescription = stringResource(R.string.common_save),
                             onClick = {
                                 overrideViewModel.setSelection(subscriptionId, selectedIds, displayed, onBack)

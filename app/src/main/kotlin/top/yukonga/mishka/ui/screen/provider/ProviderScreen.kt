@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import top.yukonga.mishka.R
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
+import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.BackNavigationIcon
 import top.yukonga.mishka.ui.component.TopBarIconButton
 import top.yukonga.mishka.ui.component.blur.BlurredBar
@@ -67,12 +68,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
-import top.yukonga.miuix.kmp.icon.glass.Refresh as GlassRefresh
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,9 +83,7 @@ import top.yukonga.mishka.custom.forms.MAX_EDIT_BYTES
 import top.yukonga.mishka.custom.forms.MAX_UPLOAD_BYTES
 import top.yukonga.mishka.custom.forms.readBytesLimited
 import top.yukonga.mishka.custom.forms.resolveProviderFile
-import top.yukonga.mishka.platform.TunMode
 import top.yukonga.mishka.platform.showToast
-import top.yukonga.mishka.service.RootHelper
 import top.yukonga.mishka.ui.component.verticalScrollbar
 import top.yukonga.mishka.viewmodel.HomeUiState
 import top.yukonga.mishka.viewmodel.HomeViewModel
@@ -117,9 +113,8 @@ private suspend fun resolveProviderFileTarget(
     viewModel: SubscriptionViewModel?,
     name: String,
     subscriptionId: String?,
-    useRootRuntime: Boolean,
 ): ProviderFileTarget? = withContext(Dispatchers.IO) {
-    val source = viewModel?.readProxyProviderFileSource(name, subscriptionId, useRootRuntime)
+            val source = viewModel?.readProxyProviderFileSource(name, subscriptionId)
         ?: return@withContext null
     val profileFile = resolveProviderActionFile(source.profileWorkDir, source.path)
         ?: return@withContext null
@@ -131,7 +126,15 @@ private suspend fun resolveProviderFileTarget(
 private suspend fun syncProviderFileToRuntime(target: ProviderFileTarget): Boolean = withContext(Dispatchers.IO) {
     val sameFile = runCatching { target.profileFile.canonicalPath == target.runtimeFile.canonicalPath }.getOrDefault(false)
     if (sameFile) return@withContext true
-    RootHelper.copyFileAsRoot(target.profileFile.absolutePath, target.runtimeFile.absolutePath)
+    // VPN-only：profile 与 runtime 目录都归应用所有，普通拷贝 + 临时文件原子替换即可
+    runCatching {
+        target.runtimeFile.parentFile?.mkdirs()
+        val tmp = java.io.File(target.runtimeFile.parentFile, target.runtimeFile.name + ".sync.tmp")
+        target.profileFile.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        if (tmp.renameTo(target.runtimeFile)) true else {
+            tmp.delete(); false
+        }
+    }.getOrDefault(false)
 }
 
 private const val PROVIDER_FILE_TEMPLATE =
@@ -153,10 +156,8 @@ fun ProviderScreen(
     val pagerState = rememberPagerState(initialPage = RULE_PROVIDERS_TAB, pageCount = { providerTabs.size })
     val coroutineScope = rememberCoroutineScope()
     val listStates = remember { List(providerTabs.size) { LazyListState() } }
-    val homeState = homeViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: HomeUiState()
     val subscriptionState = subscriptionViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     val activeSubscriptionId = subscriptionState?.subscriptions?.firstOrNull { it.isActive }?.id
-    val useRootRuntime = homeState.tunMode != TunMode.Vpn
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -212,7 +213,6 @@ fun ProviderScreen(
                 subscriptionViewModel,
                 name,
                 activeSubscriptionId,
-                useRootRuntime,
             )
             fileActionResolving = null
             if (target == null) {
@@ -281,7 +281,7 @@ fun ProviderScreen(
                         actions = {
                             TopBarIconButton(
                                 onClick = { viewModel.updateAll() },
-                                glassIcon = MiuixIcons.Glass.Refresh,
+                                glassIcon = AppSymbols.Refresh,
                                 contentDescription = stringResource(R.string.subscription_update_all),
                             )
                         },
@@ -485,7 +485,7 @@ private fun ProviderItem(
                                     role = Role.Button,
                                     onClick = onUpdate,
                                 ),
-                            imageVector = MiuixIcons.Glass.Refresh,
+                            imageVector = AppSymbols.Refresh,
                             contentDescription = stringResource(R.string.provider_update),
                             colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
                         )
