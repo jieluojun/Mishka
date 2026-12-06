@@ -130,6 +130,28 @@ class MihomoApiClient(
         ensureSuccess(response, "group health check '$name'")
     }
 
+    /** 整组并发拨测：GET /group/{name}/delay 一次返回全组延迟，失败节点缺键。 */
+    suspend fun getGroupDelay(
+        name: String,
+        testUrl: String = "http://www.gstatic.com/generate_204",
+        timeout: Int = 5000,
+    ): Map<String, Int> {
+        val response = client.get("$baseUrl/group/${pathSegment(name)}/delay") {
+            url {
+                parameters.append("url", testUrl)
+                parameters.append("timeout", timeout.toString())
+            }
+            timeout { requestTimeoutMillis = maxOf(30_000L, timeout * 2L + 10_000L) }
+        }
+        return when (response.status) {
+            HttpStatusCode.GatewayTimeout, HttpStatusCode.ServiceUnavailable -> emptyMap()
+            else -> {
+                ensureSuccess(response, "group delay '$name'")
+                response.body()
+            }
+        }
+    }
+
     suspend fun getProxyDelay(name: String, testUrl: String, timeout: Int, expectedStatus: String): DelayResult =
         getDelay("proxies/${pathSegment(name)}/delay", testUrl, timeout, expectedStatus)
 

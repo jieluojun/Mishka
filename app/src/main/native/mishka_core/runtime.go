@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -336,11 +337,12 @@ func (s *vpnSession) start(r vpnRequest, tunFD, httpFD int, callbacks uintptr) (
 		return "", fmt.Errorf("compile: %w", err)
 	}
 	raw.ExternalController = controller.String()
+	// 对齐上游主线语义：用户没配 secret 时控制器不做鉴权（main 只在显式配置时才
+	// hub.WithSecret）。fork 曾强制注入随机兜底密钥，但密钥不展示给用户，外部面板
+	// 的 setup 无从通过；Android 上监听地址默认 127.0.0.1，风险面与上游一致，交由
+	// 用户在「外部控制」里自行权衡（配置了 secret 即恢复鉴权）。
 	if raw.Secret == "" {
 		raw.Secret = r.FallbackSecret
-	}
-	if raw.Secret == "" {
-		return "", errors.New("empty controller secret")
 	}
 	if err = s.ctx.Err(); err != nil {
 		return "", err
@@ -387,7 +389,8 @@ func (s *vpnSession) start(r vpnRequest, tunFD, httpFD int, callbacks uintptr) (
 		return "", fmt.Errorf("bind controller: %w", err)
 	}
 	route.SetEmbedMode(true)
-	s.controller = serveController(s.ctx, l, raw.Secret, route.Cors(cfg.Controller.Cors))
+	// 本地面板：宿主控制器挂 /ui（静态文件由内核启动时按 external-ui-url 自动下载）。
+	s.controller = serveController(s.ctx, l, raw.Secret, route.Cors(cfg.Controller.Cors), Const.Path.Resolve("ui"))
 	if err := s.controller.authenticate(s.ctx, raw.Secret); err != nil {
 		return "", fmt.Errorf("controller readiness: %w", err)
 	}
@@ -398,7 +401,34 @@ func (s *vpnSession) start(r vpnRequest, tunFD, httpFD int, callbacks uintptr) (
 		s.geo.Add(1)
 		go func() { defer s.geo.Done(); updater.RunGeoUpdater(s.ctx) }()
 	}
+	// 面板补拉：ApplyConfigForVPN 内的同步下载可能因启动期网络未就绪或镜像抖动
+	// 失败（仅记日志、不影响内核）；这里异步重试直到 ui/ 目录非空或会话结束。
+	go s.ensureDashboardUI()
 	return raw.Secret, nil
+}
+
+// ensureDashboardUI 轮询补拉本地面板。AutoDownloadUI 对目录非空幂等跳过；
+// 后半程换直连 github 源（release 归档路径），覆盖 gh-proxy 镜像不可达的环境。
+func (s *vpnSession) ensureDashboardUI() {
+	const directUIURL = "https://github.com/Zephyruso/zashboard/archive/refs/heads/gh-pages-no-fonts.zip"
+	uiDir := Const.Path.Resolve("ui")
+	for attempt := 0; attempt < 6; attempt++ {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-time.After(time.Duration(attempt+1) * 10 * time.Second):
+		}
+		if entries, err := os.ReadDir(uiDir); err == nil && len(entries) > 0 {
+			return
+		}
+		target := updater.DefaultUiUpdater
+		if attempt >= 3 {
+			target = updater.NewUiUpdater("ui", directUIURL, "")
+		}
+		if target != nil {
+			target.AutoDownloadUI()
+		}
+	}
 }
 
 func (s *vpnSession) applyConfig(cfg *config.Config, selections map[string]string) error {

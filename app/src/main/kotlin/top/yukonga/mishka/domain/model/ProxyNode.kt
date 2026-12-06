@@ -1,5 +1,6 @@
 package top.yukonga.mishka.domain.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -15,6 +16,7 @@ data class ProxyNode(
     val hidden: Boolean = false,
     val testUrl: String = "",
     val expectedStatus: String = "",
+    @SerialName("provider-name") val providerName: String = "",
 )
 
 @Serializable

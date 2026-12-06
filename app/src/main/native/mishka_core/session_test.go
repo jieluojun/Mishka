@@ -65,7 +65,7 @@ func TestControllerReadinessAndRebind(t *testing.T) {
 		}
 		addr = l.Addr().String()
 		ctx, cancel := context.WithCancel(context.Background())
-		c := serveController(ctx, l, secret, route.Cors{})
+		c := serveController(ctx, l, secret, route.Cors{}, "")
 		if err := c.authenticate(ctx, "wrong"); err == nil {
 			cancel()
 			c.close()

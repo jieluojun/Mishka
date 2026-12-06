@@ -5967,7 +5967,7 @@ index 827f42ac..821a6e1a 100644
  github.com/metacubex/wazero v0.0.0-20260628025728-9ae6bdcf2a7d/go.mod h1:p48xp436h1oGfoXuEnVONeDhTW+E2UpY94GAVxA62oI=
  github.com/metacubex/wireguard-go v0.0.0-20250820062549-a6cecdd7f57f h1:FGBPRb1zUabhPhDrlKEjQ9lgIwQ6cHL4x8M9lrERhbk=
 diff --git a/hub/executor/executor.go b/hub/executor/executor.go
-index ec80d92f..99007f02 100644
+index ec80d92f..ae3e7976 100644
 --- a/hub/executor/executor.go
 +++ b/hub/executor/executor.go
 @@ -25,7 +25,6 @@ import (
@@ -6233,7 +6233,7 @@ index ec80d92f..99007f02 100644
  }
  
  func updateSniffer(snifferConfig *sniffer.Config) {
-@@ -409,28 +458,17 @@ func updateUpdater(cfg *config.Config) {
+@@ -409,28 +458,20 @@ func updateUpdater(cfg *config.Config) {
  	updater.SetGeoAutoUpdate(general.GeoAutoUpdate)
  	updater.SetGeoUpdateInterval(general.GeoUpdateInterval)
  
@@ -6242,8 +6242,10 @@ index ec80d92f..99007f02 100644
 -
  	controller := cfg.Controller
  	updater.DefaultUiUpdater = updater.NewUiUpdater(controller.ExternalUI, controller.ExternalUIURL, controller.ExternalUIName)
--	go updater.DefaultUiUpdater.AutoDownloadUI()
-+	updater.DefaultUiUpdater.AutoDownloadUI()
++	// fork：异步触发面板下载。ApplyConfigForVPN 在规则集加载完成后同步走到这里，
++	// 而下载走 inner 隧道拨号、镜像不可达时会挂到 HTTP 超时（≤90s），把启动卡死在
++	// 「加载规则集 x/x」；卸载到后台后由宿主 ensureDashboardUI 负责重试与兜底。
+ 	go updater.DefaultUiUpdater.AutoDownloadUI()
  }
  
  //go:linkname temporaryUpdateGeneral github.com/metacubex/mihomo/config.temporaryUpdateGeneral
@@ -6263,7 +6265,7 @@ index ec80d92f..99007f02 100644
  	}
  }
  
-@@ -468,8 +506,6 @@ func updateGeneral(general *config.General, logging bool) {
+@@ -468,8 +509,6 @@ func updateGeneral(general *config.General, logging bool) {
  	geodata.SetGeoSiteUrl(general.GeoXUrl.GeoSite)
  	geodata.SetMmdbUrl(general.GeoXUrl.Mmdb)
  	geodata.SetASNUrl(general.GeoXUrl.ASN)
@@ -6272,7 +6274,7 @@ index ec80d92f..99007f02 100644
  	mihomoHttp.SetUA(general.GlobalUA)
  	resource.SetETag(general.ETagSupport)
  }
-@@ -575,23 +611,10 @@ func updateIPTables(cfg *config.Config) {
+@@ -575,23 +614,10 @@ func updateIPTables(cfg *config.Config) {
  	log.Infoln("[IPTABLES] Setting iptables completed")
  }
  
@@ -7138,7 +7140,7 @@ index e8623b52..120b9851 100644
  
  	delay, err := proxy.URLTest(ctx, url, expectedStatus)
 diff --git a/hub/route/server.go b/hub/route/server.go
-index ab1d197d..b1629c83 100644
+index ab1d197d..d299eba3 100644
 --- a/hub/route/server.go
 +++ b/hub/route/server.go
 @@ -127,6 +127,9 @@ func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux {
@@ -7186,12 +7188,25 @@ index ab1d197d..b1629c83 100644
  		if logM.LogLevel < level {
  			continue
  		}
-@@ -607,3 +611,7 @@ func getLogs(w http.ResponseWriter, r *http.Request) {
+@@ -607,3 +611,20 @@ func getLogs(w http.ResponseWriter, r *http.Request) {
  func version(w http.ResponseWriter, r *http.Request) {
  	render.JSON(w, r, render.M{"meta": C.Meta, "version": C.Version})
  }
 +
 +func EmbeddedHandler(secret string, cors Cors) http.Handler {
++	return router(false, secret, "", cors)
++}
++
++// EmbeddedHandlerWithUI 与 EmbeddedHandler 相同，但挂载本地面板的 /ui 静态路由。
++// uiPath 为空时行为与 EmbeddedHandler 完全一致。
++func EmbeddedHandlerWithUI(secret string, cors Cors, uiPath string) http.Handler {
++	// /ui 静态路由读取包级 uiPath（由 SetUIPath 注入，正常流程在 hub.Parse 里）；
++	// router 的第 3 参是 dohServer——绝不能把 uiPath 传进那个槽：否则 /ui 路由
++	// 因包级变量为空而永远 404，且绝对路径会命中 dohServer 检查被误挂 DoH 路由。
++	// 应用嵌入态不走 hub.Parse，必须在这里显式注入。
++	if uiPath != "" {
++		SetUIPath(uiPath)
++	}
 +	return router(false, secret, "", cors)
 +}
 diff --git a/hub/route/server.go.orig b/hub/route/server.go.orig

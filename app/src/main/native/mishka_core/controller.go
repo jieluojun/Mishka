@@ -73,9 +73,9 @@ type vpnController struct {
 	requests sync.WaitGroup
 }
 
-func serveController(ctx context.Context, l net.Listener, secret string, cors route.Cors) *vpnController {
+func serveController(ctx context.Context, l net.Listener, secret string, cors route.Cors, uiPath string) *vpnController {
 	c := &vpnController{listener: ownListener(l), done: make(chan struct{})}
-	h := route.EmbeddedHandler(secret, cors)
+	h := route.EmbeddedHandlerWithUI(secret, cors, uiPath)
 	c.server = &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 10 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c.mu.Lock()

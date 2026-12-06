@@ -261,7 +261,10 @@ class MishkaTunService : VpnService() {
             ),
             ageSecretKey = ageSecretKey,
             externalController = controllerAddress,
-            fallbackSecret = UUID.randomUUID().toString(),
+            // 对齐上游主线：不注入兜底密钥。用户在「外部控制」配置的 secret 经
+            // RuntimeOverrideBuilder 走 override 链路生效；未配置 = 控制器无鉴权
+            // （外部面板空密码即可连，见 runtime.go 的同名注释）。
+            fallbackSecret = "",
             profileEgress = "@mishka-profile-${UUID.randomUUID()}",
             allowProfileLan = userOverride.allowLan == true,
             tun = RuntimeOverrideBuilder.tunConfig(

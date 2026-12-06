@@ -255,7 +255,17 @@ func compileRaw(data []byte, override json.RawMessage, dir string) (*config.RawC
 	})
 	r.IPTables.Enable, r.NTP.WriteToSystem, r.TuicServer.Enable = false, false, false
 	r.ExternalController, r.ExternalControllerTLS, r.ExternalControllerUnix, r.ExternalControllerPipe = "", "", "", ""
-	r.ExternalDohServer, r.ExternalUI, r.ExternalUIURL, r.ExternalUIName = "", "", "", ""
+	r.ExternalDohServer = ""
+	// 本地面板由宿主统一提供（订阅/override 里的 external-ui 一律忽略）：
+	// 静态目录固定为租约目录下的 ui/，目录为空时内核启动按 external-ui-url
+	// 自动下载（updater.AutoDownloadUI），启动后 ensureDashboardUI 还会异步补拉。
+	// 默认 Zashboard 无字体版（gh-pages 分支归档，zip 单根目录、updater.moveDir
+	// 会自动摊平到 ui/ 根）。注意必须是 branch archive 路径——zashboard 的
+	// releases/latest/download/gh-pages-no-fonts.zip 资产并不存在（404）。
+	// 走 gh-proxy 镜像：直连 github.com 在国内不可达会让下载必败；镜像不可达的
+	// 国际网络由 ensureDashboardUI 的直连兜底重试覆盖。
+	r.ExternalUI, r.ExternalUIURL, r.ExternalUIName = "ui",
+		"https://v6.gh-proxy.org/https://github.com/Zephyruso/zashboard/archive/refs/heads/gh-pages-no-fonts.zip", ""
 	r.Profile.StoreSelected, r.Profile.StoreFakeIP = false, true
 	if err := selectGeoSources(dir, r.GeoXUrl); err != nil {
 		return nil, err

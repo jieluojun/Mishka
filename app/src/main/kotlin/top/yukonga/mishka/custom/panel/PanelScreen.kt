@@ -73,9 +73,11 @@ import androidx.compose.material.icons.rounded.Tune
  *  2. 用一个配置好的 WebView 承载它（放开 mixed content、跟随深色、接管下载与文件选择）
  *  3. 管好面板清单：三个内置源 + 自定义增删，选择持久在 [PanelStore]
  *
- * **不代填控制器地址与密钥**：与 box.app 一致，面板自己会在首次进入时让用户填一次并存进
- * localStorage。MIUI/ HyperOS 上各家面板对 `?hostname=&secret=` 的支持并不一致，代填错了
- * 反而比不填更难排查。
+ * **不代填第三方面板的控制器地址与密钥**：与 box.app 一致，托管面板自己会在首次进入时让
+ * 用户填一次并存进 localStorage。MIUI/ HyperOS 上各家面板对 `?hostname=&secret=` 的支持并不
+ * 一致，代填错了反而比不填更难排查。例外是「本地面板」（内核伺服的 `/ui`）：协议、地址、
+ * 密钥全部由本应用掌握，加载时直接拼 `?secret=` 静默接入（zashboard 对同源后端自动探测，
+ * 见其 README），见下方 panelUrl 的构造。
  *
  * **顶栏对齐 box.app 的布局、颜色跟随 App 主题**：单行布局——`ChevronBackward` 返回、18sp
  * 左对齐标题、刷新 / 面板清单（`Tune` 滑杆）/ 清除数据；底色用 `MiuixTheme.colorScheme.surface`
@@ -136,20 +138,26 @@ fun PanelScreen(
      * 停止态下 [top.yukonga.mishka.platform.ProxyServiceStatus.externalController] 是默认值，
      * 拿它拼 URL 会指向一个没人听的端口，所以停了就退回上次缓存的地址。
      */
-    val liveLocalUrl = if (status.state == ProxyState.Running) {
+    // 本地面板裸地址（不含查询参数）；缓存也只存裸地址，避免把上一个会话的密钥带进新会话。
+    val liveLocalBase = if (status.state == ProxyState.Running) {
         "http://${status.externalController}/ui"
     } else {
         null
     }
-    LaunchedEffect(liveLocalUrl) {
-        liveLocalUrl?.let { PanelStore.cacheLocalUrl(context, it) }
+    LaunchedEffect(liveLocalBase) {
+        liveLocalBase?.let { PanelStore.cacheLocalUrl(context, it) }
     }
 
     val selectedPanel = panels.firstOrNull { it.id == selectedId } ?: localPanel
-    val panelUrl = if (selectedPanel.id == PANEL_ID_LOCAL) {
-        liveLocalUrl ?: PanelStore.cachedLocalUrl(context)
-    } else {
-        selectedPanel.url
+    // 本地面板自动携带会话密钥（若有）：页面由我们自己的内核伺服、与 API 同源，
+    // zashboard 对同源后端自动探测，?secret= 是其 README 载明的静默接入方式。前述
+    // 「不代填」只针对第三方托管面板——本地面板的协议、地址、密钥全部由本应用掌握，
+    // 无代填错配风险。默认无鉴权（对齐上游主线），此时 secret 为空、拼裸地址。
+    val panelUrl = when {
+        selectedPanel.id != PANEL_ID_LOCAL -> selectedPanel.url
+        status.state == ProxyState.Running && status.secret.isNotEmpty() ->
+            (liveLocalBase ?: PanelStore.cachedLocalUrl(context))?.let { "$it?secret=${status.secret}" }
+        else -> PanelStore.cachedLocalUrl(context)
     }
 
     fun applySelected(panel: PanelEntry) {

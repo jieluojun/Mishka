@@ -45,6 +45,13 @@ class MihomoRepositoryImpl(
     override suspend fun healthCheckGroup(name: String): Result<Unit> =
         runCatching { apiClient.healthCheckGroup(name) }
 
+    override suspend fun getGroupDelay(
+        name: String,
+        testUrl: String,
+        timeout: Int,
+    ): Result<Map<String, Int>> =
+        runCatching { apiClient.getGroupDelay(name, testUrl, timeout) }
+
     override suspend fun getProxyDelay(
         name: String,
         testUrl: String,

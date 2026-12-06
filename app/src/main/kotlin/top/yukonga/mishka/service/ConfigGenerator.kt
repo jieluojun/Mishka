@@ -14,6 +14,7 @@ object ConfigGenerator {
         val override: ConfigurationOverride,
         val ageSecretKey: String,
         val externalController: String,
+        /** 覆写链路未配 secret 时的兜底值；对齐上游主线，恒传空串（= 控制器无鉴权）。 */
         val fallbackSecret: String,
         val profileEgress: String,
         val allowProfileLan: Boolean,
