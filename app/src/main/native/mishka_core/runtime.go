@@ -19,7 +19,6 @@ import (
 
 	"github.com/metacubex/mihomo/log"
 
-	"mishka_core/embedctx"
 	"github.com/metacubex/mihomo/component/age"
 	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/component/profile/cachefile"
@@ -36,6 +35,7 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 	"golang.org/x/sys/unix"
+	"mishka_core/embedctx"
 )
 
 type vpnRequest struct {
@@ -60,6 +60,7 @@ type vpnSession struct {
 	cfg            *config.Config
 	applied        bool
 	tun, http      io.Closer
+	tunClosed      bool
 	systemListener *ownedListener
 	controller     *vpnController
 	geo            sync.WaitGroup
@@ -125,7 +126,8 @@ func mishkaStartVPN(request *C.char, tunFD C.int, httpFD C.int, callbacks C.uint
 }
 
 // stopGraceBound 兜底上限：停止序列里的 Close/Wait 理论上都响应取消，但任何一处
-// 卡死都不该把「停止」拖成永久挂起（曾表现为 UI 永远停在「停止中」）。
+// 卡死都不该把「停止」拖成永久挂起（曾表现为 UI 永远停在「停止中」）。TUN 在进入
+// 兜底前就已关闭，兜底只做不会阻塞的簿记，保证函数必然返回。
 const stopGraceBound = 15 * time.Second
 
 //export mishkaStopVPN
@@ -139,6 +141,15 @@ func mishkaStopVPN() {
 	if s == nil {
 		return
 	}
+	// 断流第一：cancel 后立刻关 TUN。读循环（system batchLoop / gvisor dispatch /
+	// DNS 劫持）全部因 guarded 关闭错误退出，后续 Drain 不再等流量相关 goroutine；
+	// 用户点停止后流量立即切断，剩余清理再慢也只是状态回落延迟。
+	start := time.Now()
+	if s.tun != nil && !s.tunClosed {
+		s.tunClosed = true
+		err := s.tun.Close()
+		log.Infoln("[VPN] stop: tun closed in %v (err=%v)", time.Since(start), err)
+	}
 	done := make(chan struct{})
 	go func() {
 		s.stop()
@@ -146,13 +157,9 @@ func mishkaStopVPN() {
 	}()
 	select {
 	case <-done:
+		log.Infoln("[VPN] stop: teardown finished in %v", time.Since(start))
 	case <-time.After(stopGraceBound):
-		log.Warnln("[VPN] stop did not finish in %s; forcing teardown bookkeeping", stopGraceBound)
-		// 先关 TUN：断流是用户点停止后最直接的诉求，残留读循环也会因设备关闭
-		// 退出（linux 侧 guarded tun 把关闭后的 errno 归一为 os.ErrClosed）。
-		if s.tun != nil {
-			_ = s.tun.Close()
-		}
+		log.Warnln("[VPN] stop did not finish in %s; forcing teardown bookkeeping (tun already closed)", stopGraceBound)
 		sessions.Lock()
 		if sessions.current == s {
 			sessions.current = nil
@@ -166,12 +173,15 @@ func (s *vpnSession) stop() {
 	s.once.Do(func() {
 		// 启动中的 provider 也可能在等内层连接，必须先断开再等启动返回。
 		closeTrackedConnections()
+		stopStage := time.Now()
 		s.starting.Wait()
 		if s.started {
+			log.Infoln("[VPN] stop: joined start in %v", time.Since(stopStage))
 			setCallbacks(nil, 0)
 			tunnel.OnSuspend()
 			if s.controller != nil {
 				s.controller.close()
+				log.Infoln("[VPN] stop: controller closed in %v", time.Since(stopStage))
 			}
 			if s.http != nil {
 				_ = s.http.Close()
@@ -179,8 +189,10 @@ func (s *vpnSession) stop() {
 			if s.systemListener != nil {
 				_ = s.systemListener.Close()
 			}
-			if s.tun != nil {
+			if s.tun != nil && !s.tunClosed {
+				s.tunClosed = true
 				_ = s.tun.Close()
+				log.Infoln("[VPN] stop: tun closed in %v", time.Since(stopStage))
 			}
 			if s.applied {
 				listener.ReCreateMixed(0, tunnel.Tunnel)
@@ -192,7 +204,9 @@ func (s *vpnSession) stop() {
 			if s.cfg != nil {
 				destroyProviders(s.cfg)
 			}
+			log.Infoln("[VPN] stop: providers destroyed in %v", time.Since(stopStage))
 			embedctx.Drain()
+			log.Infoln("[VPN] stop: drained in %v", time.Since(stopStage))
 			inner.New(nil)
 			statistic.DefaultManager.ResetStatistic()
 			if s.cfg != nil {
