@@ -24,6 +24,7 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
 	ruleProvider "github.com/metacubex/mihomo/rules/provider"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 const testProxyBody = "proxies:\n  - {name: usable, type: direct}\n"
@@ -65,7 +66,7 @@ func TestProviderRefreshKeepsUsableCacheAndQuota(t *testing.T) {
 				}
 			})
 			for pass := range 2 {
-				r, err := runFetchAndValid(context.Background(), 51, dir, s.URL+"/config", true, "", "fixture")
+				r, err := runFetchAndValid(context.Background(), 51, dir, s.URL+"/config", true, nil, "fixture")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -76,7 +77,7 @@ func TestProviderRefreshKeepsUsableCacheAndQuota(t *testing.T) {
 					t.Fatalf("rejected quota: %+v", r)
 				}
 			}
-			if _, err := runFetchAndValid(context.Background(), 51, dir, "", false, "", "fixture"); err != nil {
+			if _, err := runFetchAndValid(context.Background(), 51, dir, "", false, nil, "fixture"); err != nil {
 				t.Fatal(err)
 			}
 			if n := attempt.Load(); n != 2 {
@@ -131,16 +132,156 @@ func TestProviderRequiredContentsAndFallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeProviderFixture(t, dir, "config.yaml", fmt.Sprintf("%s-providers:\n  required-by-name: {type: file, path: resource%s}\n", tc.section, tc.options))
+			profile := fmt.Sprintf("%s-providers:\n  required-by-name: {type: file, path: resource%s}\n", tc.section, tc.options)
+			if tc.section == "rule" {
+				profile = "proxies: [{name: local, type: direct}]\n" + profile
+			}
+			writeProviderFixture(t, dir, "config.yaml", profile)
 			if tc.body != "" {
 				writeProviderFixture(t, dir, "resource", tc.body)
 			}
-			// fork：rawURL 为空（编辑器保存 / 文件导入）跳过 provider 校验，故给非空 URL 走预取校验路径
-			_, err := runFetchAndValid(context.Background(), 52, dir, "http://config.invalid/sub", false, "", "")
+			// fork：非空 rawURL 启用预取，config.yaml 已就位故仅下载 rule provider。
+			_, err := runFetchAndValid(context.Background(), 52, dir, "http://config.invalid/sub", false, nil, "")
 			if tc.valid && err != nil || !tc.valid && (err == nil || !strings.Contains(err.Error(), "required-by-name")) {
 				t.Fatalf("valid=%v, err=%v", tc.valid, err)
 			}
 		})
+	}
+}
+
+func TestProviderUnavailableRemoteRuleSetLoadsAtRuntime(t *testing.T) {
+	var mrs bytes.Buffer
+	if err := ruleProvider.ConvertToMrs([]byte("+.example.org\n"), P.Domain, P.TextRule, &mrs); err != nil {
+		t.Fatal(err)
+	}
+	for _, failure := range []string{"interrupted-body", "http-unavailable", "invalid-mrs", "empty", "oversize"} {
+		t.Run(failure, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if requests.Add(1) == 1 {
+					switch failure {
+					case "interrupted-body":
+						w.Header().Set("Content-Length", fmt.Sprint(mrs.Len()))
+						_, _ = w.Write(mrs.Bytes()[:1])
+					case "http-unavailable":
+						w.WriteHeader(http.StatusServiceUnavailable)
+					case "invalid-mrs":
+						_, _ = w.Write(mrs.Bytes()[:1])
+					case "oversize":
+						_, _ = w.Write(mrs.Bytes())
+					}
+					return
+				}
+				_, _ = w.Write(mrs.Bytes())
+			}))
+			defer server.Close()
+			dir := t.TempDir()
+			options := ""
+			if failure == "oversize" {
+				options = ", size-limit: 1"
+			}
+			profile := fmt.Sprintf("proxies: [{name: local, type: direct}]\nrule-providers:\n  remote: {type: http, url: '%s', path: remote.mrs, behavior: domain, format: mrs%s}\nrules: ['RULE-SET,remote,REJECT', 'MATCH,DIRECT']\n", server.URL, options)
+			writeProviderFixture(t, dir, "config.yaml", profile)
+			// fork：非空 rawURL 启用预取，config.yaml 已就位故仅下载 rule provider。
+			_, err := runFetchAndValid(context.Background(), 52, dir, "http://config.invalid/sub", false, nil, "")
+			if failure == "invalid-mrs" || failure == "empty" || failure == "oversize" {
+				if err == nil || !strings.Contains(err.Error(), "remote") {
+					t.Fatalf("invalid content must fail validation: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "remote.mrs")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("failed prefetch published a file: %v", err)
+			}
+			previous := C.Path.HomeDir()
+			C.SetHomeDir(dir)
+			defer func() { resetProfileCache(); C.SetHomeDir(previous) }()
+			embedctx.Set(context.Background())
+			raw, err := compileRaw([]byte(profile), nil, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.ParseRawConfig(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer destroyProviders(cfg)
+			provider := cfg.RuleProviders["remote"]
+			if err := provider.Initial(); err != nil {
+				t.Fatal(err)
+			}
+			// fork/上游新内核：Initial 的 HTTP 拉取已后台化，轮询等待规则就绪。
+			matched := false
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) {
+				if provider.Match(&C.Metadata{Host: "www.example.org"}, C.RuleMatchHelper{}) {
+					matched = true
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if !matched {
+				t.Fatal("rule set did not match after runtime download")
+			}
+		})
+	}
+}
+
+func TestProviderMissingRulesBlockVPNStartup(t *testing.T) {
+	for _, withFallback := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fallback=%t", withFallback), func(t *testing.T) {
+			var downloads atomic.Int32
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				downloads.Add(1)
+				http.NotFound(w, r)
+			}))
+			defer origin.Close()
+			fallback := ""
+			if withFallback {
+				fallback = ", payload: [+.example.org]"
+			}
+			data := fmt.Sprintf(`proxies: [{name: local, type: direct}]
+rule-providers:
+  required: {type: http, url: %q, behavior: domain, format: text%s}
+rules: ['RULE-SET,required,REJECT', 'MATCH,DIRECT']
+`, origin.URL, fallback)
+			stage := t.TempDir()
+			writeProviderFixture(t, stage, "config.yaml", data)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := runFetchAndValid(ctx, 52, stage, "", false, nil, ""); err != nil {
+				t.Fatalf("import should defer the missing remote rules: %v", err)
+			}
+			embedctx.Set(ctx)
+			cfg := parseRuntimeConfig(t, []byte(data), "")
+			s := &vpnSession{ctx: ctx, cancel: cancel, started: true, cfg: cfg}
+			defer s.stop()
+			err := s.applyConfig(cfg, nil)
+			if withFallback && err != nil || !withFallback && (err == nil || !strings.Contains(err.Error(), `rule provider "required"`)) {
+				t.Errorf("startup error = %v, fallback = %t", err, withFallback)
+			}
+			if got := tunnel.Status() == tunnel.Running; got != withFallback {
+				t.Errorf("tunnel accepted external traffic = %t, want %t", got, withFallback)
+			}
+			if withFallback && !cfg.RuleProviders["required"].Match(&C.Metadata{Host: "www.example.org"}, C.RuleMatchHelper{}) {
+				t.Error("inline fallback stopped matching after the remote load failed")
+			}
+			// fork：rawURL 为空（本地导入）跳过预取，仅启动时同步拉取一次。
+			if got := downloads.Load(); got != 1 {
+				t.Errorf("rule downloads = %d, want one at startup (import defers)", got)
+			}
+		})
+	}
+}
+
+func TestProviderLocalStagingFailureIsNotRemote(t *testing.T) {
+	var failure *remoteDownloadError
+	_, err := stageDownload(filepath.Join(t.TempDir(), "missing", "rule.mrs"), remoteBody{strings.NewReader("data")}, 0)
+	if err == nil || errors.As(err, &failure) {
+		t.Fatalf("local staging error classified as remote: %v", err)
 	}
 }
 
@@ -150,7 +291,8 @@ func TestProviderFetchRepairsOrRejectsInvalidCache(t *testing.T) {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) }))
 		writeProviderFixture(t, dir, "config.yaml", fmt.Sprintf("proxy-providers:\n  remote: {type: http, url: '%s', path: resource}\n", s.URL))
 		writeProviderFixture(t, dir, "resource", "invalid")
-		_, err := runFetchAndValid(context.Background(), 53, dir, "http://config.invalid/sub", false, "", "")
+		// fork：非空 rawURL 启用预取；config.yaml 已就位，仅修复/拒绝 provider 缓存。
+		_, err := runFetchAndValid(context.Background(), 53, dir, "http://config.invalid/sub", false, nil, "")
 		s.Close()
 		if body == testProxyBody && err != nil || body != testProxyBody && (err == nil || !strings.Contains(err.Error(), "remote")) {
 			t.Fatalf("candidate=%q, err=%v", body, err)
@@ -172,7 +314,8 @@ func TestProviderCancellationDrainsPrefetch(t *testing.T) {
 	dir := t.TempDir()
 	writeProviderFixture(t, dir, "config.yaml", fmt.Sprintf("proxy-providers:\n  remote: {type: http, url: '%s', path: resource, payload: [{name: fallback, type: direct}]}\n", s.URL))
 	done := make(chan error, 1)
-	go func() { _, err := runFetchAndValid(ctx, 54, dir, "http://config.invalid/sub", false, "", ""); done <- err }()
+	// fork：非空 rawURL 启用预取，config.yaml 已就位。
+	go func() { _, err := runFetchAndValid(ctx, 54, dir, "http://config.invalid/sub", false, nil, ""); done <- err }()
 	select {
 	case <-started:
 	case err := <-done:
@@ -210,7 +353,7 @@ func TestProviderRuleRefreshPreservesMRS(t *testing.T) {
 	s := httptest.NewServer(mux)
 	defer s.Close()
 	mux.HandleFunc("/config", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "rule-providers:\n  network: {type: http, url: '%s/content', path: rules.mrs, behavior: ipcidr, format: mrs}\n", s.URL)
+		fmt.Fprintf(w, "proxies: [{name: local, type: direct}]\nrule-providers:\n  network: {type: http, url: '%s/content', path: rules.mrs, behavior: ipcidr, format: mrs}\n", s.URL)
 	})
 	mux.HandleFunc("/content", func(w http.ResponseWriter, r *http.Request) {
 		if attempts.Add(1) == 1 {
@@ -220,7 +363,7 @@ func TestProviderRuleRefreshPreservesMRS(t *testing.T) {
 		fmt.Fprint(w, "maintenance")
 	})
 	for range 2 {
-		if _, err := runFetchAndValid(context.Background(), 55, dir, s.URL+"/config", true, "", ""); err != nil {
+		if _, err := runFetchAndValid(context.Background(), 55, dir, s.URL+"/config", true, nil, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,7 +391,7 @@ func TestProviderSharedPathKeepsBothConsumersUsable(t *testing.T) {
 		fmt.Fprint(w, "proxies: [{name: B, type: direct}]")
 	})
 	for range 2 {
-		if _, err := runFetchAndValid(context.Background(), 56, dir, s.URL+"/config", true, "", ""); err != nil {
+		if _, err := runFetchAndValid(context.Background(), 56, dir, s.URL+"/config", true, nil, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -292,21 +435,21 @@ func TestProviderURLChangeRejectsOldExplicitCache(t *testing.T) {
 				}
 			}))
 			defer s.Close()
-			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", true, "", ""); err != nil {
+			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", true, nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			target.Store(true)
 			if !refresh {
 				writeProviderFixture(t, dir, "config.yaml", profile(s.URL, "new"))
 			}
-			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", refresh, "", ""); err == nil {
+			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", refresh, nil, ""); err == nil {
 				t.Fatal("a new source was accepted with old cached nodes")
 			}
 			if requests.Load() != 1 {
 				t.Fatal("validation did not try the new source")
 			}
 			available.Store(true)
-			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", refresh, "", ""); err != nil {
+			if _, err := runFetchAndValid(context.Background(), 57, dir, s.URL+"/config", refresh, nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			if b, err := os.ReadFile(filepath.Join(dir, path)); err != nil || !bytes.Contains(b, []byte("name: new")) {
@@ -382,7 +525,7 @@ rules: ['MATCH,DIRECT']
 	writeProviderFixture(t, dir, "config.yaml", data)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := runFetchAndValid(ctx, 58, dir, "", false, "", ""); err != nil {
+	if _, err := runFetchAndValid(ctx, 58, dir, "", false, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "provider.yaml")); !os.IsNotExist(err) {
@@ -402,10 +545,13 @@ rules: ['MATCH,DIRECT']
 	}
 	s := &vpnSession{ctx: ctx, cancel: cancel, started: true, cfg: cfg}
 	defer s.stop()
-	s.applyConfig(cfg)
-	// fork 的 provider 首次加载在后台完成（不阻塞 applyConfig），轮询等待而非立即断言。
+	if err := s.applyConfig(cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	// fork/上游新内核：provider Initial 异步化，轮询等待路由加载完成。
 	var proxies []C.Proxy
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
 		proxies = cfg.Providers["remote"].Proxies()
 		if len(proxies) == 1 && proxies[0].Name() == "usable" {
 			break
@@ -413,6 +559,6 @@ rules: ['MATCH,DIRECT']
 		if time.Now().After(deadline) {
 			t.Fatalf("provider did not load through its named route: %v", proxies)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 }

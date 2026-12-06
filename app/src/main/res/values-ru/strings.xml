@@ -56,10 +56,8 @@
 
     <!-- Service Errors -->
     <string name="error_vpn_denied">В доступе к VPN отказано</string>
-    <string name="error_start_failed">Ошибка запуска</string>
     <string name="error_generic_start_failed">Ошибка запуска: %1$s</string>
     <string name="error_foreground_failed">Не удалось запустить службу переднего плана: %1$s</string>
-    <string name="error_tun_init_failed">Ошибка инициализации TUN: %1$s</string>
     <string name="error_no_active_profile">Нет активной подписки. Пожалуйста, импортируйте подписку перед запуском прокси.</string>
 
     <!-- Navigation -->
@@ -114,6 +112,17 @@
     <string name="home_startup_preparing">Подготовка</string>
     <string name="home_startup_establishing_vpn">Создание VPN</string>
     <string name="home_startup_starting_core">Запуск ядра</string>
+    <string name="home_startup_parsing_config">Разбор конфигурации</string>
+    <string name="home_startup_downloading_geo">Скачивание %1$s</string>
+    <string name="home_startup_loading_geo">Загрузка %1$s</string>
+    <string name="home_startup_loading_geo_count">Загрузка %1$s (%2$d)</string>
+    <string name="home_startup_applying_rules">Применение правил маршрутизации</string>
+    <string name="home_startup_starting_dns">Запуск DNS</string>
+    <string name="home_startup_starting_listeners">Запуск слушателей</string>
+    <string name="home_startup_proxy_provider">Набор прокси %1$d/%2$d: %3$s</string>
+    <string name="home_startup_rule_provider">Набор правил %1$d/%2$d: %3$s</string>
+    <string name="home_startup_proxy_provider_count">Наборы прокси %1$d/%2$d</string>
+    <string name="home_startup_rule_provider_count">Наборы правил %1$d/%2$d</string>
 
     <!-- Home - Action Buttons -->
     <string name="home_restart">Перезапуск</string>
@@ -134,10 +143,6 @@
 
     <!-- Home - Latency -->
     <string name="home_latency">Задержка</string>
-    <string name="home_latency_untested">Не проверено</string>
-    <string name="home_latency_normal">В норме</string>
-    <string name="home_latency_partial">Частично</string>
-    <string name="home_latency_abnormal">Ошибка</string>
     <string name="home_latency_not_via_rules">Не по правилам</string>
 
     <!-- Home - Overview -->
@@ -177,6 +182,7 @@
     <string name="proxy_single_column">В один столбец</string>
     <string name="proxy_show_group_icons">Показывать значки</string>
     <string name="proxy_timeout">Тайм-аут</string>
+    <string name="proxy_delay_failed">Ошибка проверки</string>
     <string name="proxy_sort_title">Сортировка</string>
     <string name="proxy_sort_default">По умолчанию</string>
     <string name="proxy_sort_name">По имени</string>
@@ -222,6 +228,8 @@
     <string name="subscription_sub_url">URL подписки</string>
     <string name="subscription_auto_update">Интервал автообновления</string>
     <string name="subscription_auto_update_placeholder">минуты, 0 или пусто — отключить, мин. 15</string>
+    <string name="subscription_auto_update_import_placeholder">Минуты (мин. 15); 0 или пусто — настройка сервера</string>
+    <string name="subscription_auto_update_invalid">Введите целое число от %1$d до %2$d минут (до 30 дней), введите 0 или оставьте поле пустым.</string>
     <string name="subscription_import_config">Импортировать конфигурацию</string>
     <string name="subscription_updating_title">Обновление подписок</string>
     <string name="subscription_updating_progress">%1$s (%2$d / %3$d)</string>

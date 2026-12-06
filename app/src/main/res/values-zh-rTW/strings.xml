@@ -57,11 +57,8 @@
     <!-- Service Errors -->
     <string name="error_vpn_denied">VPN 權限遭拒</string>
     <string name="error_vpn_no_selected_apps">請至少選取一個已安裝且不是 Mishka 的應用程式，再啟動 VPN</string>
-    <string name="error_vpn_not_ready">VPN 啟動未完成，或控制 API 無法使用</string>
-    <string name="error_start_failed">啟動失敗</string>
     <string name="error_generic_start_failed">啟動失敗: %1$s</string>
     <string name="error_foreground_failed">前景服務啟動失敗: %1$s</string>
-    <string name="error_tun_init_failed">TUN 初始化失敗: %1$s</string>
     <string name="error_no_active_profile">沒有可用的訂閱，請先匯入訂閱再啟動代理</string>
 
     <!-- Navigation -->
@@ -114,6 +111,17 @@
     <string name="home_startup_preparing">準備執行環境</string>
     <string name="home_startup_establishing_vpn">建立 VPN 通道</string>
     <string name="home_startup_starting_core">啟動核心</string>
+    <string name="home_startup_parsing_config">解析設定</string>
+    <string name="home_startup_downloading_geo">下載 %1$s</string>
+    <string name="home_startup_loading_geo">載入 %1$s</string>
+    <string name="home_startup_loading_geo_count">載入 %1$s（%2$d 筆）</string>
+    <string name="home_startup_applying_rules">套用分流規則</string>
+    <string name="home_startup_starting_dns">啟動 DNS</string>
+    <string name="home_startup_starting_listeners">啟動接聽程式</string>
+    <string name="home_startup_proxy_provider">載入代理集 %1$d/%2$d：%3$s</string>
+    <string name="home_startup_rule_provider">載入規則集 %1$d/%2$d：%3$s</string>
+    <string name="home_startup_proxy_provider_count">載入代理集 %1$d/%2$d</string>
+    <string name="home_startup_rule_provider_count">載入規則集 %1$d/%2$d</string>
 
     <!-- Home - Action Buttons -->
     <string name="home_restart">重新啟動</string>
@@ -134,10 +142,6 @@
 
     <!-- Home - Latency -->
     <string name="home_latency">延遲</string>
-    <string name="home_latency_untested">未測試</string>
-    <string name="home_latency_normal">正常</string>
-    <string name="home_latency_partial">部分</string>
-    <string name="home_latency_abnormal">異常</string>
     <string name="home_latency_not_via_rules">未經規則</string>
 
     <!-- Home - Overview -->
@@ -177,6 +181,7 @@
     <string name="proxy_single_column">單欄顯示</string>
     <string name="proxy_show_group_icons">顯示圖示</string>
     <string name="proxy_timeout">逾時</string>
+    <string name="proxy_delay_failed">測速失敗</string>
     <string name="proxy_sort_title">排序</string>
     <string name="proxy_sort_default">預設</string>
     <string name="proxy_sort_name">名稱</string>
@@ -222,6 +227,8 @@
     <string name="subscription_sub_url">訂閱 URL</string>
     <string name="subscription_auto_update">自動更新間隔</string>
     <string name="subscription_auto_update_placeholder">分鐘，0 或留空為停用，最小 15</string>
+    <string name="subscription_auto_update_import_placeholder">分鐘（最少 15），0 或留空則採用伺服器預設值</string>
+    <string name="subscription_auto_update_invalid">請輸入 %1$d 至 %2$d 分鐘（最多 30 天）的整數、輸入 0，或留空。</string>
     <string name="subscription_import_config">匯入設定檔</string>
     <string name="subscription_updating_title">正在更新訂閱</string>
     <string name="subscription_updating_progress">%1$s (%2$d / %3$d)</string>
@@ -582,17 +589,12 @@
     <string name="home_startup_reconnecting">重新連線核心</string>
     <string name="home_startup_transforming">套用覆寫規則</string>
     <string name="home_startup_parsing">解析設定檔</string>
-    <string name="home_startup_downloading_geo">下載 Geo 資料</string>
-    <string name="home_startup_loading_geo">載入 Geo 規則</string>
     <string name="home_startup_loading_geo_progress">載入 Geo 規則 (%1$d/%2$d)</string>
-    <string name="home_startup_starting_listeners">啟動監聽服務</string>
     <string name="home_startup_loading_proxy_providers">載入節點來源</string>
     <string name="home_startup_loading_proxy_providers_progress">載入節點來源 (%1$d/%2$d)</string>
     <string name="home_startup_loading_rule_providers">載入規則集</string>
     <string name="home_startup_loading_rule_providers_progress">載入規則集 (%1$d/%2$d)</string>
     <string name="home_startup_downloading_ui">下載外部面板</string>
-    <string name="home_startup_starting_dns">啟動 DNS 服務</string>
-    <string name="home_startup_applying_rules">設定路由規則</string>
     <string name="home_panel">面板</string>
     <string name="home_panel_subtitle">Web 介面</string>
     <string name="panel_title">面板</string>

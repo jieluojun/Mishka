@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import top.yukonga.mishka.MishkaApplication
 import top.yukonga.mishka.R
+import top.yukonga.mishka.data.database.SelectionDao
 import top.yukonga.mishka.data.repository.OverrideJsonStore
 import top.yukonga.mishka.data.repository.SubscriptionRepositoryImpl
 import top.yukonga.mishka.domain.model.resolveExternalController
@@ -30,6 +31,7 @@ import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyServiceStatus
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StartupProgress
+import top.yukonga.mishka.platform.StartupStage
 import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.platform.SystemDnsObserver
 import top.yukonga.mishka.service.TransitionWakeLock.releaseQuietly
@@ -55,6 +57,7 @@ class MishkaTunService : VpnService() {
     // 取 Koin 单例而非自建：store 的内存值是权威值，自建实例读不到 UI 侧刚落的设置
     private val overrideStore: OverrideJsonStore by inject()
     private val subscriptionRepository: SubscriptionRepositoryImpl by inject()
+    private val selectionDao: SelectionDao by inject()
     private var foregroundReady = false
     private var commandJob: Job? = null
     private var notificationRefreshJob: Job? = null
@@ -194,7 +197,7 @@ class MishkaTunService : VpnService() {
         reserved = true
         val runGeneration = ++generation
         ProxyServiceBridge.updateState(
-            ProxyServiceStatus(ProxyState.Starting), StartupProgress.Preparing,
+            ProxyServiceStatus(ProxyState.Starting), StartupProgress(StartupStage.Preparing),
         )
         val startWakeLock = TransitionWakeLock.acquire(
             this,
@@ -229,12 +232,13 @@ class MishkaTunService : VpnService() {
 
     private suspend fun startSession(subscriptionId: String): ProxyServiceStatus {
         ProfileFileOps.prepareBundledGeodata(this)
-        val (lease, ageSecretKey) = subscriptionRepository.withProfileLock {
+        val (lease, ageSecretKey, selections) = subscriptionRepository.withProfileLock {
             val subscription = checkNotNull(subscriptionRepository.queryImported(subscriptionId)) {
                 "Profile $subscriptionId not found"
             }
             val lease = ProfileRevision.acquire(this, subscriptionId).also { revision = it }
-            lease to subscription.ageSecretKey
+            val selections = selectionDao.queryByUUID(subscriptionId).associate { it.proxy to it.selected }
+            Triple(lease, subscription.ageSecretKey, selections)
         }
         currentCoroutineContext().ensureActive()
         val userOverride = overrideStore.load()
@@ -252,19 +256,22 @@ class MishkaTunService : VpnService() {
         val request = ConfigGenerator.SessionConfig(
             workDir = lease.workDir.canonicalPath,
             override = RuntimeOverrideBuilder.build(
-                userOverride, ipv6,
-                hijack = storage.getString(StorageKeys.VPN_DNS_HIJACKING, "true") == "true",
+                userOverride,
                 runtimeMode = storage.getString(StorageKeys.WIFI_POLICY_RUNTIME_MODE, ""),
             ),
             ageSecretKey = ageSecretKey,
             externalController = controllerAddress,
             fallbackSecret = UUID.randomUUID().toString(),
-            gateway = buildString {
-                append("${RuntimeOverrideBuilder.VPN_GATEWAY}/${RuntimeOverrideBuilder.VPN_PREFIX}")
-                if (ipv6) append(",${RuntimeOverrideBuilder.VPN_GATEWAY6}/${RuntimeOverrideBuilder.VPN_PREFIX6}")
-            },
+            profileEgress = "@mishka-profile-${UUID.randomUUID()}",
+            allowProfileLan = userOverride.allowLan == true,
+            tun = RuntimeOverrideBuilder.tunConfig(
+                userOverride.tun?.stack,
+                ipv6,
+                hijack = storage.getString(StorageKeys.VPN_DNS_HIJACKING, "true") == "true",
+            ),
             networkHandle = network.handle,
             systemDns = network.servers,
+            selections = selections,
         )
         val config = ConfigGenerator.encode(request)
         val httpListener = if (storage.getString(StorageKeys.VPN_SYSTEM_PROXY, "true") != "false") {
@@ -280,22 +287,20 @@ class MishkaTunService : VpnService() {
                 host to port
             }
             currentCoroutineContext().ensureActive()
-            ProxyServiceBridge.updateStartupProgress(StartupProgress.EstablishingVpn)
+            ProxyServiceBridge.updateStartupProgress(StartupProgress(StartupStage.EstablishingVpn))
             val tun = establishVpn(storage, ipv6, proxyAddress) ?: error(getString(R.string.error_vpn_denied))
             tun.use {
                 currentCoroutineContext().ensureActive()
-                ProxyServiceBridge.updateStartupProgress(StartupProgress.StartingCore)
+                ProxyServiceBridge.updateStartupProgress(StartupProgress(StartupStage.StartingCore))
                 EmbeddedVpnNative.start(config, it.fd, http?.fd ?: -1, VpnCallbacks(this))
             }
         }
-        val effectiveSecret = when {
-            result.startsWith("ok: ") -> result.removePrefix("ok: ")
-            result.startsWith("error: ") -> error(result.removePrefix("error: "))
-            else -> error("Invalid VPN core startup response")
-        }
+        val session = ConfigGenerator.decodeResult(result)
         return ProxyServiceStatus(
-            ProxyState.Running, secret = effectiveSecret, externalController = controllerAddress,
+            ProxyState.Running, secret = session.secret, externalController = controllerAddress,
             startTime = Clock.System.now().toEpochMilliseconds(),
+            profileEgress = session.profileEgress,
+            profileTrustCertificates = session.trustCertificates,
         )
     }
 

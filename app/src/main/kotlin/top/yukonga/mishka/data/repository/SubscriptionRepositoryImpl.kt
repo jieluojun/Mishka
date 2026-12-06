@@ -252,10 +252,16 @@ class SubscriptionRepositoryImpl(
         total: Long = 0,
         expire: Long = 0,
         fallbackName: String = "",
+        fallbackIntervalMillis: Long = 0,
     ) {
         val pending = pendingDao.queryByUUID(uuid)
             ?: throw IllegalArgumentException("No pending profile for $uuid")
         val existingImported = importedDao.queryByUUID(uuid)
+        val interval = if (existingImported == null && pending.type == ProfileType.Url && pending.interval == 0L) {
+            fallbackIntervalMillis
+        } else {
+            pending.interval
+        }
 
         // fallbackName 语义见 ProfileProcessor.autoProfileName：仅 pending.name 留空时采用
         val imported = ImportedEntity(
@@ -267,7 +273,7 @@ class SubscriptionRepositoryImpl(
             ageSecretKey = pending.ageSecretKey,
             overrideIds = pending.overrideIds,
             overrideSortPreference = pending.overrideSortPreference,
-            interval = pending.interval,
+            interval = interval,
             upload = upload,
             download = download,
             total = total,

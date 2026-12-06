@@ -263,7 +263,7 @@ fun AppNavigation(
                 Route.SubscriptionAddUrl(
                     initialUrl = deepLinkImport.url,
                     initialName = deepLinkImport.name,
-                    initialIntervalMinutes = deepLinkImport.intervalMinutes,
+                    initialIntervalText = deepLinkImport.intervalText,
                 )
             )
             onDeepLinkImportConsumed()
@@ -563,8 +563,10 @@ fun AppNavigation(
                                 }
                             }
                             entry<Route.SubscriptionAdd>(swipeDismiss = swipeDismiss) {
+                                var importError by rememberSaveable { mutableStateOf("") }
                                 SubscriptionAddScreen(
                                     viewModel = subscriptionViewModel,
+                                    importError = importError,
                                     onBack = { navigator.pop() },
                                     onPickFile = {
                                         filePicker?.pickYamlFile { result ->
@@ -572,6 +574,7 @@ fun AppNavigation(
                                                 subscriptionViewModel.addFromFile(
                                                     fileName = result.fileName,
                                                     content = result.content,
+                                                    onError = { importError = it },
                                                     onComplete = {
                                                         navigator.popUntil { key -> key is Route.Main }
                                                     },
@@ -597,7 +600,8 @@ fun AppNavigation(
                                         viewModel = it,
                                         initialUrl = route.initialUrl,
                                         initialName = route.initialName,
-                                        initialIntervalMinutes = route.initialIntervalMinutes,
+                                        initialIntervalText = route.initialIntervalText
+                                            ?: route.initialIntervalMinutes.takeUnless { it == 0L }?.toString().orEmpty(),
                                         onBack = { navigator.pop() },
                                         onSaved = { navigator.popUntil { key -> key is Route.Main } },
                                     )

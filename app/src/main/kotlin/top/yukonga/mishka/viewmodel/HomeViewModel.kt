@@ -3,13 +3,16 @@ package top.yukonga.mishka.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.ktor.http.Url
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +25,7 @@ import top.yukonga.mishka.data.api.MihomoConnectionManager
 import top.yukonga.mishka.data.api.RuleLatencyTester
 import top.yukonga.mishka.data.repository.OverrideJsonStore
 import top.yukonga.mishka.domain.model.ConnectionInfo
+import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.MihomoConfig
 import top.yukonga.mishka.domain.model.ProvidersResponse
 import top.yukonga.mishka.domain.model.Subscription
@@ -249,6 +253,17 @@ class HomeViewModel(
         viewModelScope.launch {
             connectionManager.repository.collect { repo ->
                 repository = repo
+                latencyJob?.cancel()
+                latencyJob = null
+                _uiState.update {
+                    it.copy(
+                        latencyXiaomi = -1,
+                        latencyCloudflare = -1,
+                        latencyGoogle = -1,
+                        latencyViaRules = true,
+                        isTestingLatency = false,
+                    )
+                }
                 if (repo != null) {
                     connectToMihomo()
                 } else {
@@ -282,15 +297,15 @@ class HomeViewModel(
         startUptimeCounter()
         initialLoadJob?.cancel()
         initialLoadJob = viewModelScope.launch {
-            loadConfig(repo)
-            if (repository === repo) testLatency()
+            val config = loadConfig(repo)
+            if (repository === repo) startLatencyTest(repo, config?.mixedPort, automatic = true)
         }
         refreshProviderTraffic(repo, subscriptionId)
     }
 
-    private suspend fun loadConfig(repo: MihomoRepository) {
-        repo.getConfig().onSuccess { config ->
-            if (repository !== repo) return@onSuccess
+    private suspend fun loadConfig(repo: MihomoRepository): MihomoConfig? {
+        val config = repo.getConfig().getOrNull()
+        if (config != null && repository === repo) {
             _uiState.update {
                 it.copy(
                     isRunning = true,
@@ -305,6 +320,7 @@ class HomeViewModel(
             if (repository !== repo) return@onSuccess
             _uiState.update { it.copy(version = version.version) }
         }
+        return config
     }
 
     /**
@@ -735,51 +751,61 @@ class HomeViewModel(
         serviceController.restart(getActiveSubscriptionId())
     }
 
-    /**
-     * 三个探针一律经 [RuleLatencyTester] 按规则实测；mixed-port 解析不到时退回 GLOBAL 组拨测，
-     * 并置 `latencyViaRules = false` 让 UI 标注，不静默给出误导性数字。
-     */
     fun testLatency() {
+        val repo = repository ?: return
+        startLatencyTest(repo)
+    }
+
+    private fun startLatencyTest(repo: MihomoRepository, initialPort: Int? = null, automatic: Boolean = false) {
         if (latencyJob?.isActive == true) return
-        if (repository == null) return
-        _uiState.value = _uiState.value.copy(isTestingLatency = true)
+        _uiState.update { it.copy(isTestingLatency = true) }
 
         latencyJob = viewModelScope.launch {
             try {
-                // 每个探针自己回报是否走了规则，不共写标志位
-                val viaRules = LatencyProbe.entries.map { probe ->
-                    async {
-                        val delay = latencyTester.measure(probe.url, LATENCY_TIMEOUT_MILLIS)
-                        if (delay == RuleLatencyTester.Unavailable) {
-                            fallbackProbe(probe)
-                            false
-                        } else {
-                            applyLatency(probe, delay)
-                            true
+                val port = initialPort ?: repo.getConfig().getOrElse {
+                    if (it is CancellationException) throw it
+                    return@launch
+                }.mixedPort
+                if (repository !== repo) return@launch
+                val mixedPort = port.takeIf { it in 1..65535 }
+                _uiState.update { it.copy(latencyViaRules = mixedPort != null) }
+                coroutineScope {
+                    for (probe in LatencyProbe.entries) launch {
+                        if (automatic && mixedPort != null) {
+                            repo.awaitStartupEgress(Url(probe.url).host).onFailure {
+                                if (it is CancellationException) throw it
+                            }
+                        }
+                        val delay = measureLatency(repo, mixedPort, probe)
+                        if (repository === repo) {
+                            _uiState.update {
+                                when (probe) {
+                                    LatencyProbe.Xiaomi -> it.copy(latencyXiaomi = delay)
+                                    LatencyProbe.Cloudflare -> it.copy(latencyCloudflare = delay)
+                                    LatencyProbe.Google -> it.copy(latencyGoogle = delay)
+                                }
+                            }
                         }
                     }
-                }.awaitAll()
-                _uiState.value = _uiState.value.copy(latencyViaRules = viaRules.all { it })
+                }
             } finally {
-                _uiState.value = _uiState.value.copy(isTestingLatency = false)
+                if (repository === repo) _uiState.update { it.copy(isTestingLatency = false) }
             }
         }
     }
 
-    /** mixed-port 不可用时的降级：GLOBAL 组拨测，至少能反映节点本身通不通 */
-    private suspend fun fallbackProbe(probe: LatencyProbe) {
-        val result = repository?.getProxyDelay("GLOBAL", probe.url, LATENCY_TIMEOUT_MILLIS.toInt())
-        applyLatency(probe, result?.getOrNull()?.delay ?: -1)
-    }
+    private suspend fun measureLatency(
+        repo: MihomoRepository,
+        mixedPort: Int?,
+        probe: LatencyProbe,
+    ): Int {
+        if (mixedPort != null) return latencyTester.measure(mixedPort, probe.url, LATENCY_TIMEOUT_MILLIS)
 
-    private fun applyLatency(probe: LatencyProbe, delay: Int) {
-        _uiState.update {
-            when (probe) {
-                LatencyProbe.Xiaomi -> it.copy(latencyXiaomi = delay)
-                LatencyProbe.Cloudflare -> it.copy(latencyCloudflare = delay)
-                LatencyProbe.Google -> it.copy(latencyGoogle = delay)
-            }
-        }
+        // 未启用 mixed-port 时仍可拨测 GLOBAL，整轮结果一并标注未经规则。
+        return repo.getProxyDelay("GLOBAL", probe.url, LATENCY_TIMEOUT_MILLIS.toInt()).getOrElse {
+            if (it is CancellationException) throw it
+            return DelayResult.FAILED
+        }.delay
     }
 
     /**
@@ -794,9 +820,6 @@ class HomeViewModel(
         systemInfoJob?.cancel()
         runtimeConfigJob?.cancel()
         uptimeJob?.cancel()
-        // 一轮延迟测试最长 5s，不取消的话旧结果会在切换后回写进新订阅的 UI
-        latencyJob?.cancel()
-        _uiState.update { it.copy(isTestingLatency = false) }
         // 旧 client 已被 close，差分基准随之失效
         stopConnectionRateTracking()
         // mihomo 断开时清掉 live provider，订阅页立即回退到 DB 数据

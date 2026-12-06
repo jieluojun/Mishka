@@ -42,3 +42,12 @@ blob 40b6a4c67018201355ba13b4ea1c12f6479a7f36 tunnel/tunnel.go
   embedctx.Drain/controller 关闭链上永久等待）。guard 在 Close 后把读/写/批读
   错误归一为 os.ErrClosed，让读循环下一轮即退出。含单测（preRead/postRead/
   race 循环退出）。来源：修复 v384 真机「无法停止代理、停止中卡死」。
+
+0010-upstream-vpn-only-overlay.patch
+  上游 068f0eb（YuKongA/Mishka）内核第二层 overlay 补丁的物理化（原 0008 重生成，
+  基线 A'=0001-0007+0009）：66 文件。带来 ApplyConfigForVPN/ValidateTunnelNetwork、
+  inbound-loop-exit（listener Accept 循环 net.ErrClosed 退出 + mekya Serve 唤醒，
+  上游对「停止卡死」的根治）、provider 启动进度上报、同步 provider Initial、
+  UDP 入口 NATKey 绑定、/startup/egress 首页等待、task/traffic lifetime。
+  与 fork 特性并集：rawURL=="" 短路、scheduleCheck/workWG 生命周期、per-source
+  计数、SmartModel、ExitProbe、EBPFRoutes、ExtraSafePathFunc、mmdb LookupASN。

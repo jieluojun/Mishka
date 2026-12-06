@@ -172,7 +172,7 @@ class OverrideProfileRepositoryImpl(
                 workDir = workDir.canonicalPath,
                 url = "",
                 force = false,
-                httpProxy = null,
+                profileEgress = null,
                 userAgent = subscription.userAgent,
                 ageSecretKey = subscription.ageSecretKey,
                 onProgress = {},
@@ -186,7 +186,8 @@ class OverrideProfileRepositoryImpl(
     }
 
     private suspend fun download(url: String): String {
-        val proxyUrl = proxyResolver.resolve(requireUserToggle = false)
+        // 上游已移除 resolve()：订阅下载统一走 mixed-port HTTP 入口。
+        val proxyUrl = proxyResolver.resolveMixedPort()
         return HttpClient {
             install(HttpTimeout) { requestTimeoutMillis = DOWNLOAD_TIMEOUT_MS }
             if (proxyUrl != null) engine { proxy = ProxyBuilder.http(Url(proxyUrl)) }

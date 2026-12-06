@@ -197,10 +197,6 @@ class SubscriptionViewModel(
         _uiState.value = _uiState.value.copy(showAddDialog = false)
     }
 
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(error = "")
-    }
-
     /**
      * Resolve a file proxy provider from the live effective profile rather than guessing its path
      * from a form default. Native inspection follows the same age-decryption and transform chain as
@@ -287,10 +283,11 @@ class SubscriptionViewModel(
         interval: Long = 0,
         userAgent: String = "",
         ageSecretKey: String = "",
+        onError: (String) -> Unit,
         onComplete: () -> Unit = {},
     ) {
         hideAddDialog()
-        runPipeline(ProfileOperation.Import, errorKey = R.string.error_import_failed) {
+        runPipeline(ProfileOperation.Import, R.string.error_import_failed, onError) {
             val sub = repository.create(ProfileType.Url, name, url, interval, userAgent, ageSecretKey)
             pendingOnFailure(sub.id) {
                 processor.apply(sub.id, ::reportProgress)
@@ -302,8 +299,13 @@ class SubscriptionViewModel(
     /**
      * 文件导入：Pending 与文件内容一并创建，File 类型校验时跳过下载。
      */
-    fun addFromFile(fileName: String, content: String, onComplete: () -> Unit = {}) {
-        runPipeline(ProfileOperation.Import, errorKey = R.string.error_import_failed) {
+    fun addFromFile(
+        fileName: String,
+        content: String,
+        onError: (String) -> Unit,
+        onComplete: () -> Unit = {},
+    ) {
+        runPipeline(ProfileOperation.Import, R.string.error_import_failed, onError) {
             val name = fileName.removeSuffix(".yaml").removeSuffix(".yml")
             val sub = repository.create(ProfileType.File, name, "", fileContent = content)
             pendingOnFailure(sub.id) {
@@ -429,9 +431,10 @@ class SubscriptionViewModel(
         interval: Long,
         userAgent: String,
         ageSecretKey: String,
+        onError: (String) -> Unit,
         onComplete: () -> Unit = {},
     ) {
-        runPipeline(ProfileOperation.Edit, errorKey = R.string.error_save_failed) {
+        runPipeline(ProfileOperation.Edit, R.string.error_save_failed, onError) {
             repository.patch(uuid, name, source, interval, userAgent, ageSecretKey)
             // 校验字段并判定是否需重新拉取：Url 订阅走完整 fetch 管线，File 订阅直接提交
             if (repository.validatePendingForCommit(uuid)) {
@@ -450,17 +453,18 @@ class SubscriptionViewModel(
      *
      * 成功：清 isLoading + importProgress + operation，保留 updateAll 由调用方管理（批量路径自管）。
      * CancellationException：clearProgress → 协程取消传播（外部 cancelCurrentUpdate 已预清）。
-     * 其他异常：context.getString(errorKey, describe) → 写入 error；清 progress。
+     * 其他异常交给发起操作的页面；只有列表操作写入列表错误。
      */
     private fun runPipeline(
         op: ProfileOperation,
         @StringRes errorKey: Int,
+        onError: (String) -> Unit = { _uiState.value = _uiState.value.copy(error = it) },
         block: suspend () -> Unit,
     ) {
         if (isBusy()) return
+        onError("")
         _uiState.value = _uiState.value.copy(
             isLoading = true,
-            error = "",
             importProgress = null,
             operation = op,
         )
@@ -474,7 +478,7 @@ class SubscriptionViewModel(
                 )
             } catch (e: CancellationException) {
                 clearProgress()
-                reportCleanupFailure(e)?.let { _uiState.value = _uiState.value.copy(error = it) }
+                reportCleanupFailure(e)?.let(onError)
                 throw e
             } catch (e: Throwable) {
                 val message = if (e is ConfigValidationException) {
@@ -486,8 +490,8 @@ class SubscriptionViewModel(
                     isLoading = false,
                     importProgress = null,
                     operation = null,
-                    error = reportCleanupFailure(e)?.let { "$message\n$it" } ?: message,
                 )
+                onError(reportCleanupFailure(e)?.let { "$message\n$it" } ?: message)
             } finally {
                 currentJob = null
             }

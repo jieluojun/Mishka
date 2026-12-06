@@ -20,12 +20,13 @@ import java.io.File
 
 /** One binding and reply endpoint per staged request. No connection or task is retained after acknowledgement. */
 class ProfileWorkerClient(private val context: Context) {
-    suspend fun process(stage: File, url: String, force: Boolean, proxy: String?, userAgent: String,
+    suspend fun process(
+        stage: File, url: String, force: Boolean, profileEgress: String?, userAgent: String,
                         ageSecretKey: String,
                         onProgress: (CoreFetchProgress) -> Unit = {}): CoreFetchResult {
         val id = stage.name
         // Keep Binder a control channel, including when a pasted URL/header is malformed or absurdly long.
-        require(url.length.toLong() + (proxy?.length ?: 0) + userAgent.length + ageSecretKey.length < 64 * 1024) {
+        require(url.length.toLong() + (profileEgress?.length ?: 0) + userAgent.length + ageSecretKey.length < 64 * 1024) {
             "Profile request metadata is too large"
         }
         val connected = CompletableDeferred<IBinder>()
@@ -42,8 +43,14 @@ class ProfileWorkerClient(private val context: Context) {
                 ProfileProtocol.PROGRESS -> progress.trySend(CoreFetchProgress(
                     b.getString("action").orEmpty(), listOfNotNull(b.getString("name")), b.getInt("current"), b.getInt("max")))
                 ProfileProtocol.DONE -> {
-                    terminal.complete(CoreFetchResult(b.getLong("upload"), b.getLong("download"), b.getLong("total"),
-                        b.getLong("expire"), b.getString("name").orEmpty()))
+                    terminal.complete(CoreFetchResult(
+                        upload = b.getLong("upload"),
+                        download = b.getLong("download"),
+                        total = b.getLong("total"),
+                        expire = b.getLong("expire"),
+                        fileName = b.getString("name").orEmpty(),
+                        updateIntervalMillis = b.getLong("updateIntervalMillis"),
+                    ))
                     progress.close()
                 }
                 ProfileProtocol.ERROR -> fail(MishkaCoreError(b.getString("error") ?: "Profile processing failed"))
@@ -67,7 +74,7 @@ class ProfileWorkerClient(private val context: Context) {
                 val worker = Messenger(binder)
                 worker.send(ProfileProtocol.message(ProfileProtocol.START, id, Bundle().apply {
                     putString("url", url)
-                    putString("proxy", proxy)
+                    putString("profileEgress", profileEgress)
                     putString("ua", userAgent)
                     putString("key", ageSecretKey)
                     putBoolean("force", force)
