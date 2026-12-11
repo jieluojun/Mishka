@@ -203,7 +203,7 @@ fun ThemeSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 12.dp)
                             .selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -228,32 +228,22 @@ fun ThemeSettingsScreen(
                     }
                 }
 
-                item(key = "followSystem") {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
-                    ) {
-                        SwitchPreference(
-                            title = stringResource(R.string.settings_theme_system),
-                            checked = isSystem,
-                            onCheckedChange = { followSystem ->
-                                val newMode = if (followSystem) 0 else if (isDark) 2 else 1
-                                updateTheme(themeConfig.copy(colorMode = newMode))
-                            },
-                        )
-                    }
-                }
-
-                item { SmallTitle(text = stringResource(R.string.settings_theme_group_color)) }
                 groupedCardItems(
                     keyPrefix = "theme_color",
                     items = listOf(
+                        CardItem("followSystem") {
+                            SwitchPreference(
+                                title = stringResource(R.string.settings_theme_system),
+                                checked = isSystem,
+                                onCheckedChange = { followSystem ->
+                                    val newMode = if (followSystem) 0 else if (isDark) 2 else 1
+                                    updateTheme(themeConfig.copy(colorMode = newMode))
+                                },
+                            )
+                        },
                         CardItem("monet") {
                             SwitchPreference(
                                 title = stringResource(R.string.settings_theme_monet),
-                                summary = stringResource(R.string.settings_theme_monet_summary),
                                 checked = themeConfig.useMonet,
                                 onCheckedChange = { checked ->
                                     updateTheme(themeConfig.copy(useMonet = checked))
@@ -268,7 +258,6 @@ fun ThemeSettingsScreen(
                                     GlassDropdownPreference(
                                         title = stringResource(R.string.settings_theme_palette_style),
                                         backdrop = LocalPageBackdrop.current,
-                                        summary = paletteItems.getOrElse(selectedPaletteIndex) { paletteItems.first() },
                                         items = paletteItems,
                                         selectedIndex = selectedPaletteIndex,
                                         onSelectedIndexChange = { index ->
@@ -278,7 +267,6 @@ fun ThemeSettingsScreen(
                                     GlassDropdownPreference(
                                         title = stringResource(R.string.settings_theme_accent_title),
                                         backdrop = LocalPageBackdrop.current,
-                                        summary = accentItems.getOrElse(selectedAccentIndex) { accentItems.first() },
                                         items = accentItems,
                                         selectedIndex = selectedAccentIndex,
                                         onSelectedIndexChange = { index ->
@@ -393,9 +381,6 @@ fun ThemeSettingsScreen(
                             GlassDropdownPreference(
                                 title = stringResource(R.string.settings_theme_pager_gesture),
                                 backdrop = LocalPageBackdrop.current,
-                                summary = pagerInterceptionModeItems.getOrElse(
-                                    selectedPagerInterceptionModeIndex,
-                                ) { pagerInterceptionModeItems.first() },
                                 items = pagerInterceptionModeItems,
                                 selectedIndex = selectedPagerInterceptionModeIndex,
                                 onSelectedIndexChange = { index ->
@@ -422,9 +407,6 @@ fun ThemeSettingsScreen(
                                 GlassDropdownPreference(
                                     title = stringResource(R.string.settings_theme_floating_bottom_bar_style),
                                     backdrop = LocalPageBackdrop.current,
-                                    summary = floatingBottomBarStyleItems.getOrElse(
-                                        selectedFloatingBottomBarStyleIndex,
-                                    ) { floatingBottomBarStyleItems.first() },
                                     items = floatingBottomBarStyleItems,
                                     selectedIndex = selectedFloatingBottomBarStyleIndex,
                                     onSelectedIndexChange = { index ->
