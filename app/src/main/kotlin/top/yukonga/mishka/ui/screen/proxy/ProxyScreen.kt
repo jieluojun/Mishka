@@ -16,7 +16,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -97,6 +96,7 @@ import top.yukonga.mishka.R
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.CardSegment
 import top.yukonga.mishka.ui.component.ListPopupDefaults.MenuPositionProvider
+import top.yukonga.mishka.ui.component.PingPongMarqueeText
 import top.yukonga.mishka.ui.component.blur.BlurredBar
 import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
 import top.yukonga.mishka.ui.platform.IconLoader
@@ -1189,7 +1189,7 @@ private fun previewDelayColor(delay: Int?): Color = when {
     else -> StatusColors.danger
 }
 
-/** 卡片单行文字：放得下时省略号截断，溢出后才走跑马灯，避免一屏卡片同时滚动。 */
+/** 卡片单行文字：放得下原样显示，溢出后左右来回滚动（mihomo_box 同款），短文本不挂动画。 */
 @Composable
 private fun MarqueeText(
     text: String,
@@ -1197,33 +1197,14 @@ private fun MarqueeText(
     fontSize: TextUnit,
     fontWeight: FontWeight? = null,
     color: Color,
-) {
-    var textOverflows by remember(text) { mutableStateOf(false) }
-    Text(
-        text = text,
-        modifier = modifier.then(
-            if (textOverflows) {
-                Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    initialDelayMillis = 1500,
-                )
-            } else {
-                Modifier
-            }
-        ),
-        fontSize = fontSize,
-        fontWeight = fontWeight,
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        overflow = if (textOverflows) TextOverflow.Clip else TextOverflow.Ellipsis,
-        onTextLayout = { result ->
-            if (result.hasVisualOverflow && !textOverflows) {
-                textOverflows = true
-            }
-        },
-    )
-}
+) = PingPongMarqueeText(
+    text = text,
+    modifier = modifier,
+    fontSize = fontSize,
+    fontWeight = fontWeight,
+    color = color,
+    initialDelayMillis = 1500,
+)
 
 @Composable
 private fun ProxyGroupGridCard(
@@ -1753,33 +1734,14 @@ private fun ProxyNodeCard(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    // 节点名超出可用宽度时走跑马灯滚动（短名不挂动画，避免大量卡片同时开启无限动画拖慢滚动）
-                    var textOverflows by remember(name) { mutableStateOf(false) }
-                    Text(
+                    // 节点名超出可用宽度时左右来回滚动（短名不挂动画，避免大量卡片同时开启无限动画拖慢滚动）
+                    PingPongMarqueeText(
                         text = name,
+                        modifier = Modifier.weight(1f, fill = false),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = if (isSelected || textOverflows) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        onTextLayout = { result ->
-                            if (result.hasVisualOverflow && !textOverflows) {
-                                textOverflows = true
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .then(
-                                if (isSelected || textOverflows) {
-                                    Modifier.basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        initialDelayMillis = 1500,
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
+                        initialDelayMillis = 1500,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -1819,29 +1781,15 @@ private fun ProxyNodeCard(
             }
 
             // 开着「显示节点 IP 与端口」时恒占一行：地址表异步加载，空串先占位防行高抖动；
-            // 溢出才挂跑马灯与节点名同款，短地址不常驻滚动动画
+            // 溢出才左右来回滚动与节点名同款，短地址不常驻滚动动画
             if (serverAddress != null) {
-                var addressOverflows by remember(serverAddress) { mutableStateOf(false) }
-                Text(
+                PingPongMarqueeText(
                     text = serverAddress,
-                    modifier = Modifier
-                        .padding(top = 3.dp)
-                        .then(
-                            if (addressOverflows) {
-                                Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    modifier = Modifier.padding(top = 3.dp),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = if (addressOverflows) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (result.hasVisualOverflow && !addressOverflows) addressOverflows = true
-                    },
+                    initialDelayMillis = 1500,
                 )
             }
 
