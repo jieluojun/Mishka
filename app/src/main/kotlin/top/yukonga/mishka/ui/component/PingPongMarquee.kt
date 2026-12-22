@@ -15,8 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
@@ -71,14 +74,33 @@ class MarqueeState internal constructor(
     /** 是否溢出需要滚动 */
     val active: Boolean get() = shiftPx > 0
 
+    /** 固定窗口宽（px）。激活后文本按无界宽度布局、不再自报溢出，只能对照这个窗口判断。 */
+    private var windowWidthPx by mutableIntStateOf(0)
+
+    /** 最近一次量到的全文宽（px），窗口变化时用它重算位移。 */
+    private var fullWidthPx = 0
+
+    internal fun onWindowWidth(widthPx: Int) {
+        if (widthPx <= 0 || widthPx == windowWidthPx) return
+        windowWidthPx = widthPx
+        // 激活后文本是无界布局、宽度不随窗口变，onTextLayout 不会再触发——位移须在此重算，
+        // 否则窗口变大后旧位移会把放得下的文字也拖着空滚、窗口变小后尾部滚不到位。
+        if (active && fullWidthPx > 0) applyShift(fullWidthPx, widthPx)
+    }
+
     internal fun onTextLayout(result: TextLayoutResult) {
-        // 多行文本不参与（当前所有跑马灯都是单行）；放得下则撤掉位移
-        if (result.lineCount > 1 || !result.hasVisualOverflow) {
+        // 多行文本不参与（当前所有跑马灯都是单行）
+        if (result.lineCount > 1) {
             if (shiftPx != 0) shiftPx = 0
             return
         }
-        val containerWidth = result.size.width
-        if (containerWidth <= 0) return
+        // 激活后 Text 无界布局：不自报溢出、也不在自身边界截断（截断会让平移变成「裁剩的位图」
+        // 在窗口里滑，尾部永远滚不出来）。溢出与否一律对照固定窗口宽；未激活时布局宽即窗口。
+        val containerWidth = if (windowWidthPx > 0) windowWidthPx else result.size.width
+        if (!active && !result.hasVisualOverflow) {
+            if (shiftPx != 0) shiftPx = 0
+            return
+        }
         // 完整宽度必须无界重测：溢出布局上 getHorizontalPosition(text.length) 返回的是被夹到
         // 容器宽的值，位移会算成 0 / 算小——动画不启动或滚不到位，尾部直接缺字。layoutInput.style
         // 就是本次布局真正用的样式，用同一个 TextMeasurer 无界量一次，量到的才是真实文本宽。
@@ -90,6 +112,13 @@ class MarqueeState internal constructor(
             softWrap = false,
             maxLines = 1,
         ).size.width
+        fullWidthPx = fullWidth
+        applyShift(fullWidth, containerWidth)
+    }
+
+    /** 按「全文宽 − 窗口宽」落一次位移；等值写入不触发重组，放得下则整体复位。 */
+    private fun applyShift(fullWidth: Int, containerWidth: Int) {
+        if (containerWidth <= 0) return
         val distancePx = fullWidth - containerWidth
         if (distancePx <= OVERFLOW_EPSILON_PX) {
             if (shiftPx != 0) shiftPx = 0
@@ -111,6 +140,24 @@ fun rememberMarqueeState(): MarqueeState {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     return remember(density, textMeasurer) { MarqueeState(density, textMeasurer) }
+}
+
+/**
+ * 按无界宽度测量子级、自身仍占约束宽：Text 于是量出全文宽并按全文宽排版（不在自身边界
+ * 截断），截断交给外层固定窗口（`clipToBounds`）——窗口不动、文字在窗口下滑动，尾部才进得来。
+ */
+private fun Modifier.measureUnboundedWidth(): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(
+        Constraints(
+            minWidth = 0,
+            maxWidth = Constraints.Infinity,
+            minHeight = constraints.minHeight,
+            maxHeight = constraints.maxHeight,
+        ),
+    )
+    layout(placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth), placeable.height) {
+        placeable.place(0, 0)
+    }
 }
 
 /**
@@ -152,8 +199,12 @@ fun Modifier.pingPongMarquee(state: MarqueeState, initialDelayMillis: Int = 0): 
 /**
  * 带 ping-pong 跑马灯的单行文字：放得下原样显示，溢出后左右来回滚动。
  *
- * `overflow` 按 [MarqueeState.active] 切换：滚动中用 `Clip`（省略号会把要滚的字在布局期就裁掉），
- * 未激活时退回 `Ellipsis`——即便度量失败也只会看到省略号，绝不会无声缺字。
+ * 结构缺一不可：外层 `clipToBounds` 固定「窗口」，激活时 Text 放开为无界宽度量出全文
+ * （不再在自身边界截断），`graphicsLayer` 在窗口**之内**平移——平移若在裁剪之外，滑动的
+ * 就是已被截断的位图，尾部永远进不了视野。
+ *
+ * `overflow` 按 [MarqueeState.active] 切换：未激活时有界布局 + `Ellipsis`（度量失败也只会
+ * 看到省略号，绝不会无声缺字）；激活时无界 + `Clip`（省略号会在布局期把要滚的字裁掉）。
  */
 @Composable
 fun PingPongMarqueeText(
@@ -168,7 +219,11 @@ fun PingPongMarqueeText(
     val state = rememberMarqueeState()
     Text(
         text = text,
-        modifier = modifier.then(Modifier.pingPongMarquee(state, initialDelayMillis)),
+        modifier = modifier
+            .then(Modifier.clipToBounds())
+            .then(Modifier.onSizeChanged { state.onWindowWidth(it.width) })
+            .then(if (state.active) Modifier.measureUnboundedWidth() else Modifier)
+            .then(Modifier.pingPongMarquee(state, initialDelayMillis)),
         fontSize = fontSize,
         fontWeight = fontWeight,
         color = color,
