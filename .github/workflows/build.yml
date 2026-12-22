@@ -47,20 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf mihomo
-          # 每次构建都跟随 fork Alpha 分支的最新 tip：补丁栈（patches/mihomo）针对 tip 逐个
-          # 顺序应用，若上游 tip 的改动使补丁无法应用，下面的 apply 会失败并中止构建（fail-fast），
-          # 届时需要在本仓库里 rebase 补丁栈后再构建。submodule 指针仅作历史记录，不再决定构建内容。
-          KERNEL_SHA="$(git ls-remote https://github.com/jieluojun/mihomo.git refs/heads/Alpha | awk '{print $1}')"
-          test -n "$KERNEL_SHA" || { echo "无法解析 Alpha 分支 tip"; exit 1; }
-          echo "Kernel commit (Alpha tip): $KERNEL_SHA"
-          git init mihomo
-          git -C mihomo remote add origin https://github.com/jieluojun/mihomo.git
-          git -C mihomo fetch --depth=1 origin "$KERNEL_SHA" || git -C mihomo fetch --depth=512 origin Alpha
-          git -C mihomo checkout --detach "$KERNEL_SHA"
-          for p in "$PWD"/patches/mihomo/[0-9]*.patch; do
-            echo "Applying $(basename "$p") ..."
-            git -C mihomo apply "$p" || git -C mihomo apply --3way "$p"
-          done
+          bash scripts/prepare-mihomo.sh
           cat > go.work <<'EOF'
           go 1.25.0
 
@@ -75,11 +62,6 @@ jobs:
             echo "/go.work.sum"
           } >> .git/info/exclude
           git config submodule.mihomo.ignore all
-          # 对齐 jieluojun/mihomo 官方命名（androidarm64.yml: alpha-smart-$(git rev-parse --short HEAD)-ebpf）。
-          # constant/version.go init() 会在运行时剥掉 -with-at 并补 -zero，因此这里直接写最终态
-          # -ebpf-zero：主页停止态（BuildConfig fallback）与运行态（REST /version）显示完全一致。
-          SHA="$(git -C mihomo rev-parse --short HEAD)"
-          echo "MIHOMO_VERSION=alpha-smart-${SHA}-ebpf-zero" >> "$GITHUB_ENV"
 
       - name: Decode Android signing key
         env:
