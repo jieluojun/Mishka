@@ -705,7 +705,7 @@
     <string name="override_update_all_result">更新完成：成功 %1$d 个，失败 %2$d 个</string>
     <string name="subscription_override_none">未选择覆写</string>
     <string name="subscription_overrides">覆写</string>
-    <string name="subscription_visual_config">可视化配置</string>
-    <string name="subscription_visual_config_summary">用结构化表单编辑此订阅的 YAML 配置</string>
+    <string name="subscription_visual_config">编辑配置</string>
+    <string name="subscription_visual_config_summary">支持可视化编辑此订阅的 YAML 配置</string>
 
 </resources>

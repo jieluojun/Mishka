@@ -707,7 +707,7 @@
     <string name="override_update_all_result">Update complete: %1$d succeeded, %2$d failed</string>
     <string name="subscription_override_none">No overrides selected</string>
     <string name="subscription_overrides">Overrides</string>
-    <string name="subscription_visual_config">Visual config</string>
-    <string name="subscription_visual_config_summary">Edit this subscription’s YAML config with structured forms</string>
+    <string name="subscription_visual_config">Edit config</string>
+    <string name="subscription_visual_config_summary">Visually edit this subscription’s YAML config</string>
 
 </resources>
