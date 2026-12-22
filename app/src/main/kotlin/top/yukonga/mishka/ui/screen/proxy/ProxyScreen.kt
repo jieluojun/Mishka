@@ -269,8 +269,12 @@ fun ProxyScreen(
     LaunchedEffect(popupGroupName, groups) {
         if (popupGroupName != null && popupGroup == null) popupGroupName = null
     }
-    LaunchedEffect(twoColumnGroups) {
-        if (!twoColumnGroups) popupGroupName = null
+    // 长按组卡 / 组头（mihomo_box 同款 contextmenu）：当前选中项是（可见的）子策略组时弹出
+    // 该组的选择器；选中的是普通节点或未渲染的组则不处理，保持默认长按行为。两种布局统一
+    // 走底部选择器，故不再在切到平铺布局时强制关掉弹层。
+    fun popupSelectedSubgroup(group: ProxyGroupUi) {
+        val selected = displayGroups.firstOrNull { it.name == group.now } ?: return
+        popupGroupName = selected.name
     }
     val containerSize = LocalWindowInfo.current.containerSize
     val density = LocalPlatformDensity.current ?: LocalDensity.current
@@ -661,6 +665,7 @@ fun ProxyScreen(
                                         onTestDelay = { viewModel?.testGroupDelay(group.name) },
                                         onCancelDelay = { viewModel?.cancelGroupDelayTest(group.name) },
                                         onClick = { popupGroupName = group.name },
+                                        onLongClick = { popupSelectedSubgroup(group) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -738,6 +743,7 @@ fun ProxyScreen(
                                 onUnfix = { viewModel?.unfixProxy(group.name) },
                                 onSelectNode = { proxyName -> onSelectProxy(group.name, proxyName) },
                                 onToggle = { toggleGroup(group.name) },
+                                onLongClick = { popupSelectedSubgroup(group) },
                             )
                         }
                     }
@@ -955,6 +961,7 @@ private fun ProxyGroupHeader(
     onUnfix: () -> Unit,
     onSelectNode: (String) -> Unit,
     onToggle: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     HoldDownEffect(isExpanded, interactionSource)
@@ -963,12 +970,16 @@ private fun ProxyGroupHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggle()
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
                 },
             )
             .padding(
@@ -1216,6 +1227,7 @@ private fun ProxyGroupGridCard(
     onTestDelay: () -> Unit,
     onCancelDelay: () -> Unit,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1233,10 +1245,16 @@ private fun ProxyGroupGridCard(
         modifier = modifier
             .height(80.dp)
             .squircleSurface(color = MiuixTheme.colorScheme.surfaceContainer, cornerRadius = 16.dp)
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+            .combinedClickable(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
