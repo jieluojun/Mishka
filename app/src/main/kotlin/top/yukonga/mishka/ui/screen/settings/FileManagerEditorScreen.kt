@@ -65,7 +65,6 @@ fun FileManagerEditorScreen(
     uuid: String,
     relativePath: String,
     subscriptionViewModel: SubscriptionViewModel? = null,
-    showConfigFormOnOpen: Boolean = false,
     onBack: () -> Unit = {},
 ) {
     val fileManager = subscriptionViewModel?.fileManager
@@ -95,9 +94,6 @@ fun FileManagerEditorScreen(
         } catch (e: Exception) {
             showToast(context.getString(R.string.file_manager_read_failed, e.describe()), long = true)
         }
-    }
-    LaunchedEffect(contentLoaded, showConfigFormOnOpen) {
-        if (contentLoaded && showConfigFormOnOpen) showFormPanel = true
     }
 
     val backdrop = rememberBlurBackdrop()

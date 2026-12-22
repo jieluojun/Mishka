@@ -471,7 +471,6 @@ fun AppNavigation(
                 uuid = route.uuid,
                 relativePath = route.relativePath,
                 subscriptionViewModel = subscriptionViewModel,
-                showConfigFormOnOpen = route.showConfigForm,
                 onBack = onPop,
             )
 
@@ -627,7 +626,7 @@ fun AppNavigation(
                                         onSaved = { navigator.pop() },
                                         onNavigateOverrides = { navigator.push(Route.SubscriptionOverrides(route.uuid)) },
                                         onNavigateVisualConfig = { relativePath ->
-                                            navigator.push(Route.FileManagerEditor(route.uuid, relativePath, showConfigForm = true))
+                                            navigator.push(Route.FileManagerEditor(route.uuid, relativePath))
                                         },
                                     )
                                 }
