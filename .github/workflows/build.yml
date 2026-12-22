@@ -132,7 +132,7 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          ./gradlew --refresh-dependencies "-Pmihomo.version=${MIHOMO_VERSION}" :app:assembleDebug 2>&1 | tee build-debug-apk.log
+          ./gradlew "-Pmihomo.version=${MIHOMO_VERSION}" :app:assembleDebug 2>&1 | tee build-debug-apk.log
 
       - name: Build Release APK
         run: |
