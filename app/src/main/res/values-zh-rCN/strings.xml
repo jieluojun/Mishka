@@ -618,6 +618,7 @@
     <string name="proxy_show_icons">显示图标</string>
     <string name="proxy_hide_unavailable">隐藏不可用节点</string>
     <string name="proxy_close_connections_on_switch">切换节点断开连接</string>
+    <string name="proxy_show_node_ip">显示节点 IP 与端口</string>
     <string name="proxy_two_column_layout">双列代理组</string>
     <string name="proxy_group_by_provider">按提供商分组</string>
     <string name="proxy_show_final_outbound">显示最终出站</string>
@@ -704,7 +705,7 @@
     <string name="override_update_all_result">更新完成：成功 %1$d 个，失败 %2$d 个</string>
     <string name="subscription_override_none">未选择覆写</string>
     <string name="subscription_overrides">覆写</string>
-    <string name="subscription_visual_config">可视化配置</string>
-    <string name="subscription_visual_config_summary">用结构化表单编辑此订阅的 YAML 配置</string>
+    <string name="subscription_visual_config">编辑配置</string>
+    <string name="subscription_visual_config_summary">支持可视化编辑此订阅的 YAML 配置</string>
 
 </resources>

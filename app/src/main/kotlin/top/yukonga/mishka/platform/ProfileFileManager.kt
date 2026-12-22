@@ -32,6 +32,13 @@ interface ProfileFileManager {
     fun getImportedDir(uuid: String): java.io.File
 
     /**
+     * 内核会话正在读的 profile 根（profile-cache/{uuid}/{revision}）：provider 下载缓存
+     * 只落在那里。仅当其与 imported/{uuid}/.revision 同代时返回，否则（订阅已更新、
+     * 会话未重启）返回 null，调用方退回 imported。
+     */
+    fun getRuntimeProfileDir(uuid: String): java.io.File?
+
+    /**
      * 删除应用拥有的订阅目录，活跃会话的缓存等待租约释放后清理。
      * 遇到不可访问的旧文件时保留并抛错，调用方不得删除对应订阅记录。
      */

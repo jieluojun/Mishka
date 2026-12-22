@@ -609,6 +609,7 @@
     <string name="proxy_show_icons">Показывать значки</string>
     <string name="proxy_hide_unavailable">Скрывать недоступные узлы</string>
     <string name="proxy_close_connections_on_switch">Закрывать соединения при смене узла</string>
+    <string name="proxy_show_node_ip">Показывать IP-адрес и порт узла</string>
     <string name="proxy_two_column_layout">Группы прокси в две колонки</string>
     <string name="proxy_group_by_provider">Группировать прокси по провайдеру</string>
     <string name="proxy_show_final_outbound">Показать конечный исходящий узел</string>
@@ -695,7 +696,7 @@
     <string name="override_update_all_result">Обновление завершено: успешно %1$d, ошибок %2$d</string>
     <string name="subscription_override_none">Переопределения не выбраны</string>
     <string name="subscription_overrides">Переопределения</string>
-    <string name="subscription_visual_config">Визуальная настройка</string>
-    <string name="subscription_visual_config_summary">Редактировать YAML этой подписки с помощью структурированных форм</string>
+    <string name="subscription_visual_config">Редактировать конфигурацию</string>
+    <string name="subscription_visual_config_summary">Поддерживает визуальное редактирование YAML-конфигурации этой подписки</string>
 
 </resources>

@@ -14,6 +14,7 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -24,11 +25,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.mishka.data.bridge.MishkaCoreBridge
 import top.yukonga.mishka.data.database.SelectionDao
 import top.yukonga.mishka.data.database.SelectionEntity
+import top.yukonga.mishka.data.repository.NodeAddressLoader
+import top.yukonga.mishka.data.store.ProfileTransformWriter
 import top.yukonga.mishka.domain.model.ProxyNode
+import top.yukonga.mishka.domain.model.Subscription
 import top.yukonga.mishka.domain.repository.MihomoRepository
 import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.ProfileFileManager
 import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.util.describe
 
@@ -116,6 +123,30 @@ fun visibleProxyGroups(groups: List<ProxyGroupUi>, mode: String): List<ProxyGrou
 }
 
 /**
+ * 节点卡要展示的 server:port。普通节点直查 [addresses]；代理组自身没有地址，
+ * 沿 now 链走到叶子节点（对齐 mihomo_box 的 `nodeServerAddress`）。组的 all/now
+ * 里节点名可能写成「provider名/节点名」而地址表两种键都登记过，查不到时再试裸名。
+ */
+fun resolveNodeAddress(
+    name: String,
+    groups: List<ProxyGroupUi>,
+    addresses: Map<String, String>,
+): String? {
+    var current = name
+    val seen = mutableSetOf<String>()
+    while (seen.add(current)) {
+        addresses[current]?.let { return it }
+        val slash = current.indexOf('/')
+        if (slash > 0) addresses[current.substring(slash + 1)]?.let { return it }
+        val group = groups.firstOrNull { it.name == current } ?: return null
+        val next = group.now
+        if (next.isEmpty() || next == current) return null
+        current = next
+    }
+    return null
+}
+
+/**
  * 沿代理组的 `now` 逐级向下，直到普通节点为止的最终出站名（对齐 zashboard 的
  * `getNowProxyNodeName`）。`now` 本身就是普通节点时原样返回；链路缺失或成环时
  * 返回当前已解析到的名字，避免 UI 陷入死循环。
@@ -137,6 +168,9 @@ class ProxyViewModel(
     private val selectionDao: SelectionDao? = null,
     private val getActiveUuid: () -> String? = { null },
     private val storage: PlatformStorage? = null,
+    private val profileFiles: ProfileFileManager? = null,
+    private val transformWriter: ProfileTransformWriter? = null,
+    private val getActiveSubscription: () -> Subscription? = { null },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProxyUiState())
@@ -183,6 +217,20 @@ class ProxyViewModel(
         storage?.getString(StorageKeys.PROXY_CLOSE_CONNECTIONS_ON_SWITCH, "false") == "true"
     )
     val closeConnectionsOnSwitch: StateFlow<Boolean> = _closeConnectionsOnSwitch.asStateFlow()
+
+    // 节点卡显示 server:port（对齐 mihomo_box 的「显示节点 IP 与端口」）。mihomo 的
+    // /proxies REST 对象不含 server/port，地址只能回 profile 文件里读，见 NodeAddressLoader
+    private val _showNodeIp = MutableStateFlow(
+        storage?.getString(StorageKeys.PROXY_SHOW_NODE_IP, "false") == "true"
+    )
+    val showNodeIp: StateFlow<Boolean> = _showNodeIp.asStateFlow()
+
+    private val _nodeAddresses = MutableStateFlow<ImmutableMap<String, String>>(persistentMapOf())
+    val nodeAddresses: StateFlow<ImmutableMap<String, String>> = _nodeAddresses.asStateFlow()
+
+    private var addressJob: Job? = null
+    private var addressRefreshId = 0L
+    private var addressUuid: String? = null
 
     private var repository: MihomoRepository? = null
 
@@ -247,6 +295,51 @@ class ProxyViewModel(
         storage?.putString(StorageKeys.PROXY_CLOSE_CONNECTIONS_ON_SWITCH, enabled.toString())
     }
 
+    fun updateShowNodeIp(enabled: Boolean) {
+        _showNodeIp.value = enabled
+        storage?.putString(StorageKeys.PROXY_SHOW_NODE_IP, enabled.toString())
+        if (enabled) loadNodeAddresses()
+    }
+
+    /** 拉节点地址表：开关打开与换连接（setRepository）时各来一次，文件读取在 IO 线程。 */
+    private fun loadNodeAddresses() {
+        val files = profileFiles ?: return
+        val uuid = getActiveUuid() ?: return
+        addressJob?.cancel()
+        val requestId = ++addressRefreshId
+        if (addressUuid != uuid) {
+            // 换订阅：旧地址先清掉，避免同名节点在加载完成前闪错 IP
+            addressUuid = uuid
+            _nodeAddresses.value = persistentMapOf()
+        }
+        addressJob = viewModelScope.launch {
+            val loaded = loadAddresses(files, uuid)
+            if (requestId != addressRefreshId) return@launch
+            _nodeAddresses.value = loaded.toPersistentMap()
+        }
+    }
+
+    private suspend fun loadAddresses(files: ProfileFileManager, uuid: String): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            val plain = runCatching { NodeAddressLoader.load(files, uuid) }.getOrDefault(emptyMap())
+            val ageKey = getActiveSubscription()?.ageSecretKey.orEmpty().trim()
+            if (ageKey.isEmpty()) return@withContext plain
+            // age 订阅在磁盘上保持密文，YamlDoc 直读为空；走与订阅侧相同的解密链取 provider 定义。
+            // 内联节点的改名变换只有这条路能对上运行时名字，故密钥存在时始终合并一次
+            val providersJson = runCatching {
+                val transformPath = transformWriter?.write(getActiveSubscription(), ProfileTransformWriter.RUNTIME_PATH)
+                MishkaCoreBridge.readRuntimeConfigValues(
+                    files.getImportedDir(uuid).absolutePath,
+                    transformPath,
+                    ageKey,
+                ).proxyProviders?.toString()
+            }.getOrNull() ?: return@withContext plain
+            val fromNative = runCatching {
+                NodeAddressLoader.loadProviderDefs(files, uuid, providersJson)
+            }.getOrDefault(emptyMap())
+            plain + fromNative
+        }
+
     fun setRepository(repo: MihomoRepository?) {
         if (repository === repo) return
         loadJob?.cancel()
@@ -261,6 +354,8 @@ class ProxyViewModel(
                 testingNodes = persistentSetOf(),
             )
             loadProxies()
+            // 重启会换 revision，provider 缓存随之换代，开着开关就重读一遍
+            if (_showNodeIp.value) loadNodeAddresses()
         } else {
             nodeProviderMap = emptyMap()
             _uiState.value = ProxyUiState()

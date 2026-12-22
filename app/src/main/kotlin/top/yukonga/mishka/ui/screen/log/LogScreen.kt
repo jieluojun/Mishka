@@ -3,7 +3,6 @@ package top.yukonga.mishka.ui.screen.log
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.BackNavigationIcon
 import top.yukonga.mishka.ui.component.GlassDialogTextButton
+import top.yukonga.mishka.ui.component.PingPongMarqueeText
 import top.yukonga.mishka.ui.component.TopBarIconButton
 import top.yukonga.mishka.ui.component.verticalScrollbar
 import top.yukonga.mishka.ui.component.blur.BlurredBar
@@ -432,13 +432,10 @@ private fun LogCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (isParsed) {
-                    Text(
+                    PingPongMarqueeText(
                         text = parsed.target,
-                        modifier = Modifier.basicMarquee(),
                         fontWeight = FontWeight(550),
                         color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
                     )
 
                     if (parsed.rule.isNotEmpty()) {
@@ -452,14 +449,11 @@ private fun LogCard(
                     }
 
                     if (parsed.proxy.isNotEmpty()) {
-                        Text(
+                        PingPongMarqueeText(
                             text = parsed.proxy,
-                            modifier = Modifier.basicMarquee(),
                             fontSize = 12.sp,
                             fontWeight = FontWeight(550),
                             color = levelInfo.color,
-                            maxLines = 1,
-                            softWrap = false,
                         )
                     }
                 } else {

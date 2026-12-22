@@ -61,7 +61,6 @@ sealed interface Route : NavKey {
     data class FileManagerEditor(
         val uuid: String,
         val relativePath: String,
-        val showConfigForm: Boolean = false,
     ) : Route
 
     @Serializable

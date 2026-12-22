@@ -63,6 +63,18 @@ class AndroidProfileFileManager(private val context: Context) : ProfileFileManag
         return ProfileFileOps.getImportedDir(context, uuid)
     }
 
+    override fun getRuntimeProfileDir(uuid: String): java.io.File? = runCatching {
+        val imported = ProfileFileOps.getImportedDir(context, uuid)
+        // .revision 与 current 必须同代：订阅更新后会话未重启时 current 还指向上一代，
+        // 拿它读到的是旧配置的 provider 缓存，宁可退回 imported
+        val revision = ProfileRevision.readRevisionId(imported)
+        val cache = ProfileFileOps.profileDir(context, "profile-cache", uuid)
+        val current = File(cache, "current")
+        require(Files.isRegularFile(current.toPath(), NOFOLLOW_LINKS)) { "No active session: $current" }
+        require(current.readText() == revision) { "Session profile out of date: $uuid" }
+        File(cache, revision).takeIf { Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
+    }.getOrNull()
+
     override suspend fun deleteDirs(uuid: String) {
         ProfileFileOps.deleteProfileDirs(context, uuid)
     }
