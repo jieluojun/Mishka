@@ -1818,17 +1818,30 @@ private fun ProxyNodeCard(
                 }
             }
 
-            // 开着「显示节点 IP 与端口」时恒占一行：地址表异步加载，空串先占位防行高抖动
+            // 开着「显示节点 IP 与端口」时恒占一行：地址表异步加载，空串先占位防行高抖动；
+            // 溢出才挂跑马灯与节点名同款，短地址不常驻滚动动画
             if (serverAddress != null) {
+                var addressOverflows by remember(serverAddress) { mutableStateOf(false) }
                 Text(
                     text = serverAddress,
-                    modifier = Modifier.padding(top = 3.dp),
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .then(
+                            if (addressOverflows) {
+                                Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500)
+                            } else {
+                                Modifier
+                            },
+                        ),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = if (addressOverflows) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (result.hasVisualOverflow && !addressOverflows) addressOverflows = true
+                    },
                 )
             }
 
