@@ -47,12 +47,12 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf mihomo
-          # 内核以 submodule 指针钉住（gitlink 与 patches/mihomo 在同一个提交里演进），
-          # 构建不跟随 fork Alpha 的 tip 移动——否则 fork 侧任意 push 都会让针对旧 tip
-          # 制作的补丁栈失效（"patch does not apply"）。升级内核的流程：本地把补丁栈
-          # rebase 到新 tip（ktest 验证）+ bump submodule 指针，同一提交推上来。
-          KERNEL_SHA="$(git ls-tree HEAD mihomo | awk '{print $3}')"
-          echo "Pinned kernel commit: $KERNEL_SHA"
+          # 每次构建都跟随 fork Alpha 分支的最新 tip：补丁栈（patches/mihomo）针对 tip 逐个
+          # 顺序应用，若上游 tip 的改动使补丁无法应用，下面的 apply 会失败并中止构建（fail-fast），
+          # 届时需要在本仓库里 rebase 补丁栈后再构建。submodule 指针仅作历史记录，不再决定构建内容。
+          KERNEL_SHA="$(git ls-remote https://github.com/jieluojun/mihomo.git refs/heads/Alpha | awk '{print $1}')"
+          test -n "$KERNEL_SHA" || { echo "无法解析 Alpha 分支 tip"; exit 1; }
+          echo "Kernel commit (Alpha tip): $KERNEL_SHA"
           git init mihomo
           git -C mihomo remote add origin https://github.com/jieluojun/mihomo.git
           git -C mihomo fetch --depth=1 origin "$KERNEL_SHA" || git -C mihomo fetch --depth=512 origin Alpha
