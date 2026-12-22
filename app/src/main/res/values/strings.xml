@@ -620,6 +620,7 @@
     <string name="proxy_show_icons">Show Icons</string>
     <string name="proxy_hide_unavailable">Hide Unavailable Nodes</string>
     <string name="proxy_close_connections_on_switch">Disconnect Connections on Node Switch</string>
+    <string name="proxy_show_node_ip">Show Node IP and Port</string>
     <string name="proxy_two_column_layout">Two-Column Proxy Groups</string>
     <string name="proxy_group_by_provider">Group by Provider</string>
     <string name="proxy_show_final_outbound">Show Final Outbound</string>

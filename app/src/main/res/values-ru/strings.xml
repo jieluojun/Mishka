@@ -609,6 +609,7 @@
     <string name="proxy_show_icons">Показывать значки</string>
     <string name="proxy_hide_unavailable">Скрывать недоступные узлы</string>
     <string name="proxy_close_connections_on_switch">Закрывать соединения при смене узла</string>
+    <string name="proxy_show_node_ip">Показывать IP-адрес и порт узла</string>
     <string name="proxy_two_column_layout">Группы прокси в две колонки</string>
     <string name="proxy_group_by_provider">Группировать прокси по провайдеру</string>
     <string name="proxy_show_final_outbound">Показать конечный исходящий узел</string>

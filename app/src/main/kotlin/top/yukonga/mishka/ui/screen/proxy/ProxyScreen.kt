@@ -88,6 +88,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Job
@@ -108,6 +109,7 @@ import top.yukonga.mishka.viewmodel.finalOutboundName
 import top.yukonga.mishka.viewmodel.isBuiltInOutbound
 import top.yukonga.mishka.viewmodel.ProxyUiState
 import top.yukonga.mishka.viewmodel.ProxyViewModel
+import top.yukonga.mishka.viewmodel.resolveNodeAddress
 import top.yukonga.mishka.viewmodel.visibleProxyGroups
 import top.yukonga.mishka.ui.component.verticalScrollbar
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -241,6 +243,8 @@ fun ProxyScreen(
     val showGroupIcons = viewModel?.showGroupIcons?.collectAsStateWithLifecycle()?.value ?: true
     val hideUnavailable = viewModel?.hideUnavailable?.collectAsStateWithLifecycle()?.value == true
     val closeConnectionsOnSwitch = viewModel?.closeConnectionsOnSwitch?.collectAsStateWithLifecycle()?.value == true
+    val showNodeIp = viewModel?.showNodeIp?.collectAsStateWithLifecycle()?.value == true
+    val nodeAddresses = viewModel?.nodeAddresses?.collectAsStateWithLifecycle()?.value ?: persistentMapOf()
     // 0 = 行内两列并排，1 = 行内竖排
     val singleColumnProgress = animateFloatAsState(
         targetValue = if (singleColumn) 1f else 0f,
@@ -252,6 +256,10 @@ fun ProxyScreen(
     var popupGroupName by remember { mutableStateOf<String?>(null) }
     var lastPopupGroup by remember { mutableStateOf<ProxyGroupUi?>(null) }
     val groups = uiState.groups
+    // 组卡地址沿 now 链解析到叶子，键变化（选中切换 / 地址表刷新）才重建 lambda
+    val addressOf: (String) -> String? = remember(groups, nodeAddresses) {
+        { name -> resolveNodeAddress(name, groups, nodeAddresses) }
+    }
     val displayGroups = remember(groups, uiState.mode) { visibleProxyGroups(groups, uiState.mode) }
     val groupNames = remember(groups) { groups.map { it.name }.toSet() }
     val popupGroup = popupGroupName?.let { name -> groups.firstOrNull { it.name == name } }
@@ -462,7 +470,7 @@ fun ProxyScreen(
                                     ListPopupColumn {
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_single_column),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = singleColumn,
                                             index = 0,
                                             onSelectedIndexChange = {
@@ -472,7 +480,7 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_show_group_icons),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = showGroupIcons,
                                             index = 1,
                                             onSelectedIndexChange = {
@@ -482,7 +490,7 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_two_column_layout),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = twoColumnGroups,
                                             index = 2,
                                             onSelectedIndexChange = {
@@ -492,7 +500,7 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_group_by_provider),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = groupByProvider,
                                             index = 3,
                                             onSelectedIndexChange = {
@@ -502,7 +510,7 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_show_final_outbound),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = showFinalOutbound,
                                             index = 4,
                                             onSelectedIndexChange = {
@@ -512,7 +520,7 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_hide_unavailable),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = hideUnavailable,
                                             index = 5,
                                             onSelectedIndexChange = {
@@ -522,11 +530,21 @@ fun ProxyScreen(
                                         )
                                         DropdownImpl(
                                             text = stringResource(R.string.proxy_close_connections_on_switch),
-                                            optionSize = 7,
+                                            optionSize = 8,
                                             isSelected = closeConnectionsOnSwitch,
                                             index = 6,
                                             onSelectedIndexChange = {
                                                 viewModel?.updateCloseConnectionsOnSwitch(!closeConnectionsOnSwitch)
+                                                showPopup.value = false
+                                            },
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.proxy_show_node_ip),
+                                            optionSize = 8,
+                                            isSelected = showNodeIp,
+                                            index = 7,
+                                            onSelectedIndexChange = {
+                                                viewModel?.updateShowNodeIp(!showNodeIp)
                                                 showPopup.value = false
                                             },
                                         )
@@ -817,6 +835,8 @@ fun ProxyScreen(
                                                 rowIndex = rowIndex,
                                                 rowCount = rowCount,
                                                 testingNodes = uiState.testingNodes,
+                                                showAddress = showNodeIp,
+                                                addressOf = addressOf,
                                                 onTestNodeDelay = onTestNodeDelay,
                                                 onSelect = onSelectThisGroup,
                                             )
@@ -842,6 +862,8 @@ fun ProxyScreen(
                 nowText = sheetGroup?.let { nowDisplayText(it, groups, showFinalOutbound) }.orEmpty(),
                 testingGroups = uiState.testingGroups,
                 testingNodes = uiState.testingNodes,
+                showAddress = showNodeIp,
+                addressOf = addressOf,
                 onDismiss = { popupGroupName = null },
                 onTestDelay = { groupName -> viewModel?.testGroupDelay(groupName) },
                 onCancelTest = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
@@ -1314,6 +1336,8 @@ private fun ProxyGroupNodesSheet(
     nowText: String,
     testingGroups: ImmutableSet<String>,
     testingNodes: ImmutableSet<String>,
+    showAddress: Boolean = false,
+    addressOf: (String) -> String? = { null },
     onDismiss: () -> Unit,
     onTestDelay: (String) -> Unit,
     onCancelTest: (String) -> Unit,
@@ -1492,6 +1516,7 @@ private fun ProxyGroupNodesSheet(
                                                 modifier = Modifier.weight(1f),
                                                 name = proxyName,
                                                 type = currentGroup.nodeTypes[proxyName].orEmpty(),
+                                                serverAddress = if (showAddress) addressOf(proxyName) ?: "" else null,
                                                 delay = currentGroup.delays[proxyName],
                                                 isSelected = proxyName == currentGroup.now,
                                                 isFixed = proxyName == currentGroup.fixed,
@@ -1588,6 +1613,8 @@ private fun ProxyNodeRow(
     rowIndex: Int,
     rowCount: Int,
     testingNodes: ImmutableSet<String> = persistentSetOf(),
+    showAddress: Boolean = false,
+    addressOf: (String) -> String? = { null },
     onTestNodeDelay: (String) -> Unit = {},
     onSelect: (String) -> Unit,
 ) {
@@ -1601,6 +1628,7 @@ private fun ProxyNodeRow(
                 ProxyNodeCard(
                     name = proxyName,
                     type = nodeType,
+                    serverAddress = if (showAddress) addressOf(proxyName) ?: "" else null,
                     delay = delay,
                     isSelected = isSelected,
                     isFixed = proxyName == group.fixed,
@@ -1660,6 +1688,7 @@ private fun ProxyNodeCard(
     modifier: Modifier = Modifier,
     name: String,
     type: String,
+    serverAddress: String? = null,
     delay: Int?,
     isSelected: Boolean,
     isFixed: Boolean,
@@ -1787,6 +1816,20 @@ private fun ProxyNodeCard(
                         )
                     }
                 }
+            }
+
+            // 开着「显示节点 IP 与端口」时恒占一行：地址表异步加载，空串先占位防行高抖动
+            if (serverAddress != null) {
+                Text(
+                    text = serverAddress,
+                    modifier = Modifier.padding(top = 3.dp),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Spacer(Modifier.height(6.dp))

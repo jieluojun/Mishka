@@ -54,6 +54,7 @@ object StorageKeys {
     const val PROXY_SHOW_FINAL_OUTBOUND = "proxy_show_final_outbound"
     const val PROXY_HIDE_UNAVAILABLE = "proxy_hide_unavailable"
     const val PROXY_CLOSE_CONNECTIONS_ON_SWITCH = "proxy_close_connections_on_switch"
+    const val PROXY_SHOW_NODE_IP = "proxy_show_node_ip"
 
     // 节点单列显示，默认 false（每行 2 个）
     const val PROXY_NODE_SINGLE_COLUMN = "proxy_node_single_column"
