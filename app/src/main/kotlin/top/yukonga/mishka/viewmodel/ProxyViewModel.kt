@@ -470,7 +470,6 @@ class ProxyViewModel(
         val groupUi = groupOf(group)
         val nodes = groupUi?.all ?: return
         if (nodes.isEmpty()) return
-        val groupTestUrl = groupUi.testUrl.takeIf { it.isNotEmpty() } ?: "http://www.gstatic.com/generate_204"
         val currentFixed = groupUi.fixed.takeIf { it.isNotEmpty() && !groupUi.isSelector }
         _uiState.value = _uiState.value.copy(
             testingGroups = (_uiState.value.testingGroups + group).toPersistentSet(),
@@ -478,7 +477,7 @@ class ProxyViewModel(
 
         var job: Job? = null
         job = viewModelScope.launch {
-            // 内核逐个节点写入 history，期间定时拉取 /proxies 让延迟增量显示
+            // 内核逐个节点写入 history，healthcheck 期间定时拉取 /proxies 让延迟增量显示
             val pollJob = launch {
                 while (isActive) {
                     delay(GROUP_TEST_POLL_INTERVAL_MS)
@@ -487,56 +486,13 @@ class ProxyViewModel(
                 }
             }
             try {
-                // 调内核 /group/{name}/delay 单次并发测完整组，防串行 HTTP 阻塞
-                val delayResult = repo.getGroupDelay(group, groupTestUrl, 5000)
-                if (repository !== repo) return@launch
-                val delayMap = delayResult.getOrNull() ?: emptyMap()
-
-                val currentGroups = _uiState.value.groups
-                val groupByName = currentGroups.associateBy { it.name }
-                val effectiveDelays = mutableMapOf<String, Int>()
-                groupUi.all.forEach { nodeName ->
-                    val d = delayMap[nodeName]
-                    val measured = when {
-                        d != null && d > 0 -> d
-                        delayResult.isSuccess -> -1
-                        else -> null
-                    }
-                    if (measured != null) {
-                        effectiveDelays[nodeName] = measured
-                        var cur = groupByName[nodeName]?.now.orEmpty()
-                        var steps = groupByName.size + 1
-                        while (cur.isNotEmpty() && steps-- > 0) {
-                            effectiveDelays.putIfAbsent(cur, measured)
-                            cur = groupByName[cur]?.now.orEmpty()
-                        }
-                    }
-                }
-                delayMap.forEach { (nodeName, d) ->
-                    if (d > 0) effectiveDelays[nodeName] = d
-                }
-
-                val updatedGroups = currentGroups.map { g ->
-                    if (g.name == group || g.all.any { it in effectiveDelays }) {
-                        val newDelays = g.delays.toMutableMap()
-                        g.all.forEach { nodeName ->
-                            val d = effectiveDelays[nodeName]
-                            if (d != null) {
-                                newDelays[nodeName] = d
-                            }
-                        }
-                        g.copy(delays = newDelays.toPersistentMap())
-                    } else {
-                        g
-                    }
-                }
-
-                _uiState.value = _uiState.value.copy(groups = syncNestedGroupDelays(updatedGroups))
-
+                repo.healthCheckGroup(group).getOrThrow()
                 // 非 Selector 组恢复固定的节点
-                if (currentFixed != null) {
-                    repo.selectProxy(group, currentFixed)
-                }
+                if (currentFixed != null) repo.selectProxy(group, currentFixed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Group health check failed", e)
             } finally {
                 pollJob.cancel()
                 if (groupTestJobs[group] === job) {
@@ -545,7 +501,7 @@ class ProxyViewModel(
                         testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
                     )
                 }
-                // 返回值不含子组名，重拉后才能同步父组延迟。
+                // 拨测结果在内核 history 里，重拉 /proxies 才能同步到组与父组延迟。
                 if (repository === repo) loadProxies()
             }
         }
