@@ -13,11 +13,16 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import top.yukonga.mishka.data.database.SelectionDao
 import top.yukonga.mishka.data.database.SelectionEntity
@@ -184,6 +189,10 @@ class ProxyViewModel(
     // mihomo 重启切 client 时取消旧的 loadProxies 协程，防止其 HTTP 响应已读完但 UI 写回
     // 晚于新 client 的写入，把刚切走的旧订阅代理组覆盖回来
     private var loadJob: Job? = null
+    private var proxyRefreshId = 0L
+
+    // 组测速协程，供点击取消；每个组同一时刻只保留一个
+    private val groupTestJobs = mutableMapOf<String, Job>()
 
     /** 已对哪条连接恢复过保存的组选择，保证每条连接只推一次 */
     private var selectionsRestoredFor: MihomoRepository? = null
@@ -241,7 +250,10 @@ class ProxyViewModel(
     fun setRepository(repo: MihomoRepository?) {
         if (repository === repo) return
         loadJob?.cancel()
+        proxyRefreshId++
         repository = repo
+        groupTestJobs.values.forEach { it.cancel() }
+        groupTestJobs.clear()
         if (repo != null) {
             // 旧连接上的测速已无意义，标记留着就是永久转圈的 spinner
             _uiState.value = _uiState.value.copy(
@@ -260,114 +272,144 @@ class ProxyViewModel(
         _uiState.value = _uiState.value.copy(error = "")
 
         loadJob?.cancel()
+        val requestId = ++proxyRefreshId
         loadJob = viewModelScope.launch {
-            // 四个请求彼此无依赖，串行会把切 Tab 的刷新延迟叠成四个 RTT
-            val groupsDeferred = async { repo.getGroups() }
-            val proxiesDeferred = async { repo.getProxies() }
-            val providersDeferred = async { repo.getProviders() }
-            val configDeferred = async { repo.getConfig() }
-            val groupsResult = groupsDeferred.await()
-            val proxiesResult = proxiesDeferred.await()
-            val providersResult = providersDeferred.await()
-            val mode = configDeferred.await().getOrNull()?.mode?.lowercase().orEmpty()
-            // 协程被 cancel 后 HTTP 响应仍可能已读完，二次校验 repo identity 防止把旧 client
-            // 的结果写到当前 repo 已切换后的 UI
-            if (repository !== repo) return@launch
+            fetchAndApplyProxies(repo, reportError = true, requestId = requestId)
+        }
+    }
 
-            groupsResult.onSuccess { groupsResponse ->
-                // /proxies 只含 runtime 节点（proxies: 段 + 代理组），proxy-provider 节点
-                // 的类型与延迟 history 要从 /providers/proxies 合并（runtime 优先补缺）
-                val runtimeProxies = proxiesResult.getOrNull()?.proxies ?: emptyMap()
-                val allProxies = runtimeProxies.toMutableMap()
-                val providerOf = mutableMapOf<String, String>()
-                runtimeProxies.forEach { (name, node) ->
-                    if (node.providerName.isNotEmpty()) {
-                        providerOf[name] = node.providerName
-                    }
+    /** 仅在存在自动选择组（URLTest / Fallback）且无活跃请求时静默同步最新出口与延迟。 */
+    fun refreshAutoGroups() {
+        val repo = repository ?: return
+        if (_uiState.value.testingGroups.isNotEmpty()) return
+        if (_uiState.value.groups.none { !it.isSelector && it.isSelectable }) return
+        refreshProxiesIfIdle(repo)
+    }
+
+    private fun refreshProxiesIfIdle(repo: MihomoRepository) {
+        if (loadJob?.isActive == true) return
+        val requestId = ++proxyRefreshId
+        loadJob = viewModelScope.launch {
+            fetchAndApplyProxies(repo, reportError = false, requestId = requestId)
+        }
+    }
+
+    private suspend fun fetchAndApplyProxies(
+        repo: MihomoRepository,
+        reportError: Boolean,
+        requestId: Long,
+    ) = coroutineScope<Unit> {
+        // 四个请求彼此无依赖，串行会把切 Tab 的刷新延迟叠成四个 RTT
+        val groupsDeferred = async { repo.getGroups() }
+        val proxiesDeferred = async { repo.getProxies() }
+        val providersDeferred = async { repo.getProviders() }
+        val configDeferred = async { repo.getConfig() }
+        val groupsResult = groupsDeferred.await()
+        val proxiesResult = proxiesDeferred.await()
+        val providersResult = providersDeferred.await()
+        val mode = configDeferred.await().getOrNull()?.mode?.lowercase().orEmpty()
+        ensureActive()
+        // 协程被 cancel 后 HTTP 响应仍可能已读完，二次校验 repo identity 与请求序号，
+        // 防止旧 client 或被新请求取代的结果写到当前 UI
+        if (repository !== repo || requestId != proxyRefreshId) return@coroutineScope
+
+        groupsResult.onSuccess { groupsResponse ->
+            // /proxies 只含 runtime 节点（proxies: 段 + 代理组），proxy-provider 节点
+            // 的类型与延迟 history 要从 /providers/proxies 合并（runtime 优先补缺）
+            val runtimeProxies = proxiesResult.getOrNull()?.proxies ?: emptyMap()
+            val allProxies = runtimeProxies.toMutableMap()
+            val providerOf = mutableMapOf<String, String>()
+            runtimeProxies.forEach { (name, node) ->
+                if (node.providerName.isNotEmpty()) {
+                    providerOf[name] = node.providerName
                 }
-                providersResult.getOrNull()?.providers?.forEach { (providerName, provider) ->
-                    provider.proxies.forEach { node ->
-                        if (node.name !in runtimeProxies) {
-                            allProxies.putIfAbsent(node.name, node)
+            }
+            providersResult.getOrNull()?.providers?.forEach { (providerName, provider) ->
+                provider.proxies.forEach { node ->
+                    if (node.name !in runtimeProxies) {
+                        allProxies.putIfAbsent(node.name, node)
+                    }
+                    providerOf.putIfAbsent(node.name, providerName)
+                }
+            }
+            if (repository !== repo || requestId != proxyRefreshId) return@onSuccess
+            nodeProviderMap = providerOf
+
+            // 按提供商分组只认订阅提供商（对齐 zashboard：排除 default 与 Compatible，
+            // 其余非订阅来源一律按无提供商处理，避免 PASS 等内置出站被分到代理组名下）
+            val eligibleProviderNames = mutableSetOf<String>()
+            val groupingProviderOf = mutableMapOf<String, String>()
+            providersResult.getOrNull()?.providers?.forEach { (providerName, provider) ->
+                if (providerName.equals("default", ignoreCase = true) ||
+                    provider.vehicleType.equals("Compatible", ignoreCase = true)
+                ) {
+                    return@forEach
+                }
+                val displayProviderName = provider.name.ifBlank { providerName }
+                eligibleProviderNames += displayProviderName
+                provider.proxies.forEach { node ->
+                    groupingProviderOf.putIfAbsent(node.name, displayProviderName)
+                }
+            }
+            runtimeProxies.forEach { (name, node) ->
+                if (node.providerName in eligibleProviderNames) {
+                    groupingProviderOf[name] = node.providerName
+                }
+            }
+
+            val globalGroup = groupsResponse.proxies.firstOrNull { it.name == GLOBAL_GROUP }
+            val orderMap = globalGroup?.all?.withIndex()?.associate { it.value to it.index } ?: emptyMap()
+
+            // 过滤 hidden 策略组；GLOBAL 同样遵循 hidden，但在全局模式下作为唯一生效出口强制保留
+            val showGlobal = globalGroup != null && (!globalGroup.hidden || mode == MODE_GLOBAL)
+            val orderedGroups = groupsResponse.proxies
+                .filter { it.name != GLOBAL_GROUP && !it.hidden }
+                .sortedBy { orderMap[it.name] ?: Int.MAX_VALUE }
+            val arrangedGroups = when {
+                globalGroup == null || !showGlobal -> orderedGroups
+                mode == MODE_GLOBAL -> listOf(globalGroup) + orderedGroups
+                else -> orderedGroups + globalGroup
+            }
+
+            val groups = arrangedGroups
+                .map { node ->
+                    val delays = mutableMapOf<String, Int>()
+                    val nodeTypes = mutableMapOf<String, String>()
+                    val nodeProviders = mutableMapOf<String, String>()
+                    node.all.forEach { proxyName ->
+                        val proxy = allProxies[proxyName]
+                        val resolved = resolveDelay(proxyName, allProxies)
+                        if (resolved != null) delays[proxyName] = resolved
+                        if (proxy != null && proxy.type.isNotEmpty()) {
+                            nodeTypes[proxyName] = proxy.type
                         }
-                        providerOf.putIfAbsent(node.name, providerName)
+                        groupingProviderOf[proxyName]?.let { nodeProviders[proxyName] = it }
                     }
+                    ProxyGroupUi(
+                        name = node.name,
+                        type = node.type,
+                        now = node.now,
+                        all = node.all.toPersistentList(),
+                        delays = delays.toPersistentMap(),
+                        nodeTypes = nodeTypes.toPersistentMap(),
+                        nodeProviders = nodeProviders.toPersistentMap(),
+                        icon = node.icon,
+                        fixed = node.fixed,
+                        testUrl = node.testUrl,
+                    )
                 }
-                nodeProviderMap = providerOf
+                .toPersistentList()
+            _uiState.value = _uiState.value.copy(groups = groups, mode = mode)
 
-                // 按提供商分组只认订阅提供商（对齐 zashboard：排除 default 与 Compatible，
-                // 其余非订阅来源一律按无提供商处理，避免 PASS 等内置出站被分到代理组名下）
-                val eligibleProviderNames = mutableSetOf<String>()
-                val groupingProviderOf = mutableMapOf<String, String>()
-                providersResult.getOrNull()?.providers?.forEach { (providerName, provider) ->
-                    if (providerName.equals("default", ignoreCase = true) ||
-                        provider.vehicleType.equals("Compatible", ignoreCase = true)
-                    ) {
-                        return@forEach
-                    }
-                    val displayProviderName = provider.name.ifBlank { providerName }
-                    eligibleProviderNames += displayProviderName
-                    provider.proxies.forEach { node ->
-                        groupingProviderOf.putIfAbsent(node.name, displayProviderName)
-                    }
-                }
-                runtimeProxies.forEach { (name, node) ->
-                    if (node.providerName in eligibleProviderNames) {
-                        groupingProviderOf[name] = node.providerName
-                    }
-                }
-
-                val globalGroup = groupsResponse.proxies.firstOrNull { it.name == GLOBAL_GROUP }
-                val orderMap = globalGroup?.all?.withIndex()?.associate { it.value to it.index } ?: emptyMap()
-
-                // 过滤 hidden 策略组；GLOBAL 同样遵循 hidden，但在全局模式下作为唯一生效出口强制保留
-                val showGlobal = globalGroup != null && (!globalGroup.hidden || mode == MODE_GLOBAL)
-                val orderedGroups = groupsResponse.proxies
-                    .filter { it.name != GLOBAL_GROUP && !it.hidden }
-                    .sortedBy { orderMap[it.name] ?: Int.MAX_VALUE }
-                val arrangedGroups = when {
-                    globalGroup == null || !showGlobal -> orderedGroups
-                    mode == MODE_GLOBAL -> listOf(globalGroup) + orderedGroups
-                    else -> orderedGroups + globalGroup
-                }
-
-                val groups = arrangedGroups
-                    .map { node ->
-                        val delays = mutableMapOf<String, Int>()
-                        val nodeTypes = mutableMapOf<String, String>()
-                        val nodeProviders = mutableMapOf<String, String>()
-                        node.all.forEach { proxyName ->
-                            val proxy = allProxies[proxyName]
-                            val resolved = resolveDelay(proxyName, allProxies)
-                            if (resolved != null) delays[proxyName] = resolved
-                            if (proxy != null && proxy.type.isNotEmpty()) {
-                                nodeTypes[proxyName] = proxy.type
-                            }
-                            groupingProviderOf[proxyName]?.let { nodeProviders[proxyName] = it }
-                        }
-                        ProxyGroupUi(
-                            name = node.name,
-                            type = node.type,
-                            now = node.now,
-                            all = node.all.toPersistentList(),
-                            delays = delays.toPersistentMap(),
-                            nodeTypes = nodeTypes.toPersistentMap(),
-                            nodeProviders = nodeProviders.toPersistentMap(),
-                            icon = node.icon,
-                            fixed = node.fixed,
-                            testUrl = node.testUrl,
-                        )
-                    }
-                    .toPersistentList()
-                _uiState.value = _uiState.value.copy(groups = groups, mode = mode)
-
-                // 「恢复已保存选择」是每条连接做一次的事。挂在每次 loadProxies 上会让切代理
-                // Tab、每次测速都把用户在其它客户端做的选择强推回去，还多出 N 次 PUT
-                if (selectionsRestoredFor !== repo) {
-                    selectionsRestoredFor = repo
-                    restoreSelections(repo, groups)
-                }
-            }.onFailure {
+            // 「恢复已保存选择」是每条连接做一次的事。挂在每次 loadProxies 上会让切代理
+            // Tab、每次测速都把用户在其它客户端做的选择强推回去，还多出 N 次 PUT
+            if (selectionsRestoredFor !== repo) {
+                selectionsRestoredFor = repo
+                restoreSelections(repo, groups)
+            }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            if (reportError && repository === repo && requestId == proxyRefreshId) {
                 // 只存原因，前缀文案由渲染方本地化；describe 兜住 Ktor 无参异常的 null message
                 Log.w(TAG, "loadProxies failed", it)
                 _uiState.value = _uiState.value.copy(error = it.describe())
@@ -428,72 +470,51 @@ class ProxyViewModel(
         val groupUi = groupOf(group)
         val nodes = groupUi?.all ?: return
         if (nodes.isEmpty()) return
-        val groupTestUrl = groupUi.testUrl.takeIf { it.isNotEmpty() } ?: "http://www.gstatic.com/generate_204"
         val currentFixed = groupUi.fixed.takeIf { it.isNotEmpty() && !groupUi.isSelector }
         _uiState.value = _uiState.value.copy(
             testingGroups = (_uiState.value.testingGroups + group).toPersistentSet(),
         )
 
-        viewModelScope.launch {
+        var job: Job? = null
+        job = viewModelScope.launch {
+            // 内核逐个节点写入 history，healthcheck 期间定时拉取 /proxies 让延迟增量显示
+            val pollJob = launch {
+                while (isActive) {
+                    delay(GROUP_TEST_POLL_INTERVAL_MS)
+                    if (repository !== repo) break
+                    refreshProxiesIfIdle(repo)
+                }
+            }
             try {
-                // 调内核 /group/{name}/delay 单次并发测完整组，防串行 HTTP 阻塞
-                val delayResult = repo.getGroupDelay(group, groupTestUrl, 5000)
-                if (repository !== repo) return@launch
-                val delayMap = delayResult.getOrNull() ?: emptyMap()
-
-                val currentGroups = _uiState.value.groups
-                val groupByName = currentGroups.associateBy { it.name }
-                val effectiveDelays = mutableMapOf<String, Int>()
-                groupUi.all.forEach { nodeName ->
-                    val d = delayMap[nodeName]
-                    val measured = when {
-                        d != null && d > 0 -> d
-                        delayResult.isSuccess -> -1
-                        else -> null
-                    }
-                    if (measured != null) {
-                        effectiveDelays[nodeName] = measured
-                        var cur = groupByName[nodeName]?.now.orEmpty()
-                        var steps = groupByName.size + 1
-                        while (cur.isNotEmpty() && steps-- > 0) {
-                            effectiveDelays.putIfAbsent(cur, measured)
-                            cur = groupByName[cur]?.now.orEmpty()
-                        }
-                    }
-                }
-                delayMap.forEach { (nodeName, d) ->
-                    if (d > 0) effectiveDelays[nodeName] = d
-                }
-
-                val updatedGroups = currentGroups.map { g ->
-                    if (g.name == group || g.all.any { it in effectiveDelays }) {
-                        val newDelays = g.delays.toMutableMap()
-                        g.all.forEach { nodeName ->
-                            val d = effectiveDelays[nodeName]
-                            if (d != null) {
-                                newDelays[nodeName] = d
-                            }
-                        }
-                        g.copy(delays = newDelays.toPersistentMap())
-                    } else {
-                        g
-                    }
-                }
-
-                _uiState.value = _uiState.value.copy(groups = syncNestedGroupDelays(updatedGroups))
-
+                repo.healthCheckGroup(group).getOrThrow()
                 // 非 Selector 组恢复固定的节点
-                if (currentFixed != null) {
-                    repo.selectProxy(group, currentFixed)
-                }
+                if (currentFixed != null) repo.selectProxy(group, currentFixed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Group health check failed", e)
             } finally {
-                _uiState.value = _uiState.value.copy(
-                    testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
-                )
-                // 返回值不含子组名，重拉后才能同步父组延迟。
+                pollJob.cancel()
+                if (groupTestJobs[group] === job) {
+                    groupTestJobs.remove(group)
+                    _uiState.value = _uiState.value.copy(
+                        testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
+                    )
+                }
+                // 拨测结果在内核 history 里，重拉 /proxies 才能同步到组与父组延迟。
                 if (repository === repo) loadProxies()
             }
         }
+        groupTestJobs[group] = job
+    }
+
+    /** 点击测速中的组即取消：只取消该组的测速协程，并立即撤掉其测速标记。 */
+    fun cancelGroupDelayTest(group: String) {
+        val job = groupTestJobs.remove(group) ?: return
+        job.cancel()
+        _uiState.value = _uiState.value.copy(
+            testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
+        )
     }
 
     fun testNodeDelay(nodeName: String) {
@@ -604,6 +625,7 @@ class ProxyViewModel(
         const val MODE_RULE = "rule"
         const val MODE_GLOBAL = "global"
         const val MODE_DIRECT = "direct"
+        private const val GROUP_TEST_POLL_INTERVAL_MS = 1_000L
         private const val TAG = "ProxyViewModel"
     }
 

@@ -2,6 +2,7 @@ package top.yukonga.mishka.data.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -26,6 +27,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import top.yukonga.mishka.domain.model.ConnectionsResponse
 import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.DnsQueryResponse
@@ -47,7 +49,19 @@ class MihomoApiClient(
         coerceInputValues = true
     }
 
-    private val client = HttpClient {
+    private val client = HttpClient(OkHttp) {
+        engine {
+            config {
+                // OkHttp 默认 maxRequestsPerHost = 5；所有请求都发向 127.0.0.1:9090，
+                // 并发测速会占满队列并饿死切节点与列表刷新请求。
+                dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = MAX_CONCURRENT_REQUESTS
+                        maxRequestsPerHost = MAX_CONCURRENT_REQUESTS
+                    },
+                )
+            }
+        }
         install(ContentNegotiation) {
             json(json)
         }
@@ -122,34 +136,12 @@ class MihomoApiClient(
     suspend fun healthCheckGroup(name: String) {
         val response = client.get("$baseUrl/group/${pathSegment(name)}/healthcheck") {
             timeout {
-                // provider 分批拨测，每个节点由内核单独计时。
+                // provider 分批拨测，每个节点由内核单独计时；点击取消或断开会话时终止请求。
                 requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
             }
         }
         ensureSuccess(response, "group health check '$name'")
-    }
-
-    /** 整组并发拨测：GET /group/{name}/delay 一次返回全组延迟，失败节点缺键。 */
-    suspend fun getGroupDelay(
-        name: String,
-        testUrl: String = "http://www.gstatic.com/generate_204",
-        timeout: Int = 5000,
-    ): Map<String, Int> {
-        val response = client.get("$baseUrl/group/${pathSegment(name)}/delay") {
-            url {
-                parameters.append("url", testUrl)
-                parameters.append("timeout", timeout.toString())
-            }
-            timeout { requestTimeoutMillis = maxOf(30_000L, timeout * 2L + 10_000L) }
-        }
-        return when (response.status) {
-            HttpStatusCode.GatewayTimeout, HttpStatusCode.ServiceUnavailable -> emptyMap()
-            else -> {
-                ensureSuccess(response, "group delay '$name'")
-                response.body()
-            }
-        }
     }
 
     suspend fun getProxyDelay(name: String, testUrl: String, timeout: Int, expectedStatus: String): DelayResult =
@@ -302,6 +294,10 @@ class MihomoApiClient(
         } else {
             "$wsBase$path"
         }
+    }
+
+    private companion object {
+        const val MAX_CONCURRENT_REQUESTS = 64
     }
 }
 

@@ -72,6 +72,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -639,6 +641,7 @@ fun ProxyScreen(
                                         nowText = nowDisplayText(group, groups, showFinalOutbound),
                                         isTesting = group.name in uiState.testingGroups,
                                         onTestDelay = { viewModel?.testGroupDelay(group.name) },
+                                        onCancelDelay = { viewModel?.cancelGroupDelayTest(group.name) },
                                         onClick = { popupGroupName = group.name },
                                         modifier = Modifier.weight(1f),
                                     )
@@ -713,6 +716,7 @@ fun ProxyScreen(
                                 expandProgress = groupProgress,
                                 isTesting = group.name in uiState.testingGroups,
                                 onTestDelay = { viewModel?.testGroupDelay(group.name) },
+                                        onCancelDelay = { viewModel?.cancelGroupDelayTest(group.name) },
                                 onUnfix = { viewModel?.unfixProxy(group.name) },
                                 onSelectNode = { proxyName -> onSelectProxy(group.name, proxyName) },
                                 onToggle = { toggleGroup(group.name) },
@@ -840,6 +844,7 @@ fun ProxyScreen(
                 testingNodes = uiState.testingNodes,
                 onDismiss = { popupGroupName = null },
                 onTestDelay = { groupName -> viewModel?.testGroupDelay(groupName) },
+                onCancelTest = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
                 onUnfix = { groupName -> viewModel?.unfixProxy(groupName) },
                 onTestNodeDelay = onTestNodeDelay,
                 onSelect = onSelectProxy,
@@ -881,16 +886,17 @@ private fun ProxyDelayCapsule(
     delay: Int?,
     isTesting: Boolean,
     onTestDelay: () -> Unit,
+    onCancelDelay: () -> Unit,
 ) {
+    val cancelTestLabel = stringResource(R.string.proxy_cancel_test)
     Box(
         modifier = Modifier
             .sizeIn(minWidth = 40.dp, minHeight = 20.dp)
             .squircleBackground(MiuixTheme.colorScheme.surface, 10.dp)
             .clickable(
-                enabled = !isTesting,
                 interactionSource = null,
                 indication = null,
-            ) { onTestDelay() }
+            ) { if (isTesting) onCancelDelay() else onTestDelay() }
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -898,6 +904,7 @@ private fun ProxyDelayCapsule(
             CircularProgressIndicator(
                 size = 12.dp,
                 strokeWidth = 2.dp,
+                modifier = Modifier.semantics { contentDescription = cancelTestLabel },
             )
         } else {
             Text(
@@ -922,6 +929,7 @@ private fun ProxyGroupHeader(
     expandProgress: FloatState? = null,
     isTesting: Boolean,
     onTestDelay: () -> Unit,
+    onCancelDelay: () -> Unit,
     onUnfix: () -> Unit,
     onSelectNode: (String) -> Unit,
     onToggle: () -> Unit,
@@ -997,6 +1005,7 @@ private fun ProxyGroupHeader(
             delay = nowDelay,
             isTesting = isTesting,
             onTestDelay = onTestDelay,
+            onCancelDelay = onCancelDelay,
         )
         }
         Row(
@@ -1202,6 +1211,7 @@ private fun ProxyGroupGridCard(
     nowText: String,
     isTesting: Boolean,
     onTestDelay: () -> Unit,
+    onCancelDelay: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1278,6 +1288,7 @@ private fun ProxyGroupGridCard(
                     delay = nowDelay,
                     isTesting = isTesting,
                     onTestDelay = onTestDelay,
+                    onCancelDelay = onCancelDelay,
                 )
             }
         }
@@ -1305,6 +1316,7 @@ private fun ProxyGroupNodesSheet(
     testingNodes: ImmutableSet<String>,
     onDismiss: () -> Unit,
     onTestDelay: (String) -> Unit,
+    onCancelTest: (String) -> Unit,
     onUnfix: (String) -> Unit,
     onTestNodeDelay: (String) -> Unit,
     onSelect: (String, String) -> Unit,
@@ -1395,15 +1407,18 @@ private fun ProxyGroupNodesSheet(
                     }
                     Spacer(Modifier.width(4.dp))
                 }
+                val cancelTestLabel = stringResource(R.string.proxy_cancel_test)
                 IconButton(
-                    onClick = { onTestDelay(currentGroup.name) },
-                    enabled = !isTesting,
+                    onClick = {
+                        if (isTesting) onCancelTest(currentGroup.name) else onTestDelay(currentGroup.name)
+                    },
                     modifier = Modifier.size(32.dp),
                 ) {
                     if (isTesting) {
                         CircularProgressIndicator(
                             size = 16.dp,
                             strokeWidth = 2.dp,
+                            modifier = Modifier.semantics { contentDescription = cancelTestLabel },
                         )
                     } else {
                         Icon(
