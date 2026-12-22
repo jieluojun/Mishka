@@ -1,5 +1,8 @@
 package top.yukonga.mishka.ui.component
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -7,58 +10,46 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.max
+import kotlinx.coroutines.delay
+
+// 与编辑配置页（scripta CodeEditor 的 ScrollbarOverlay）同款：只画 thumb 不画轨道，贴右缘
+// 4dp、宽 5dp、最小高 48dp、半透明中性灰（深浅底通用）；滚动时淡入（100ms），
+// 静止 1.2s 后淡出（300ms）——编辑器「沿触发显示、到点隐去」的状态机。
+private val THUMB_WIDTH = 5.dp
+private val THUMB_EDGE_MARGIN = 4.dp
+private val THUMB_MIN_HEIGHT = 48.dp
+private val THUMB_COLOR = Color(0x66808080)
+private const val FADE_IN_MS = 100
+private const val FADE_IDLE_MS = 1_200
+private const val FADE_OUT_MS = 300
 
 /**
- * 给可上下滑动的区域在右侧画一条常显滚动条：内容没溢出时不画，溢出时用轨道 + 滑块提示
- * 「这里还能上下滑」。只是绘制提示，不拦截手势；放在 `verticalScroll` 之前或 LazyColumn 的
- * modifier 链里即可（画在滚动内容之上、且不随内容一起滚动）。
+ * 给可上下滑动的区域在右缘画一条编辑配置页同款滚动条：只有 thumb、没有轨道；
+ * 内容没溢出时不画，滚动中可见、停手 1.2s 后淡出。只是绘制提示，不拦截手势；
+ * 放在 `verticalScroll` 之前或 LazyColumn 的 modifier 链里即可（画在滚动内容之上、
+ * 且不随内容一起滚动）。
  */
 @Composable
-fun Modifier.verticalScrollbar(
-    state: ScrollState,
-    width: Dp = 3.dp,
-    inset: Dp = 2.dp,
-): Modifier {
-    val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f)
-    val thumbColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
+fun Modifier.verticalScrollbar(state: ScrollState): Modifier {
+    val alpha = rememberScrollbarThumbAlpha(state.isScrollInProgress)
     return drawWithContent {
         drawContent()
         if (state.maxValue <= 0 || state.maxValue == Int.MAX_VALUE) return@drawWithContent
-        val viewportHeight = size.height
-        if (viewportHeight <= 0f) return@drawWithContent
-        val contentHeight = viewportHeight + state.maxValue.toFloat()
-        if (contentHeight <= viewportHeight) return@drawWithContent
-        val verticalInset = 4.dp.toPx()
-        val trackHeight = (viewportHeight - verticalInset * 2).coerceAtLeast(0f)
-        if (trackHeight <= 0f) return@drawWithContent
-        val thumbHeight = max(trackHeight * viewportHeight / contentHeight, 36.dp.toPx())
-            .coerceAtMost(trackHeight)
-        val maxScroll = contentHeight - viewportHeight
-        val progress = if (maxScroll <= 0f) 0f else (state.value.toFloat() / maxScroll).coerceIn(0f, 1f)
-        val thumbTop = verticalInset + (trackHeight - thumbHeight) * progress
-        val barWidth = width.toPx()
-        val x = size.width - barWidth - inset.toPx()
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(x, verticalInset),
-            size = Size(barWidth, trackHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = thumbColor,
-            topLeft = Offset(x, thumbTop),
-            size = Size(barWidth, thumbHeight),
-            cornerRadius = radius,
+        drawScrollbarThumb(
+            viewportHeight = size.height,
+            contentHeight = size.height + state.maxValue.toFloat(),
+            scrollPx = state.value.toFloat(),
+            alpha = alpha.value,
         )
     }
 }
@@ -81,13 +72,8 @@ val SCROLLBAR_GUTTER = 8.dp
 
 /** [LazyListState] 版：用可见项的平均高度估算总高度，列表项高度不一致时滑块位置是近似值。 */
 @Composable
-fun Modifier.verticalScrollbar(
-    state: LazyListState,
-    width: Dp = 3.dp,
-    inset: Dp = 2.dp,
-): Modifier {
-    val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f)
-    val thumbColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
+fun Modifier.verticalScrollbar(state: LazyListState): Modifier {
+    val alpha = rememberScrollbarThumbAlpha(state.isScrollInProgress)
     return drawWithContent {
         drawContent()
         val layoutInfo = state.layoutInfo
@@ -103,42 +89,19 @@ fun Modifier.verticalScrollbar(
         if (contentHeight <= viewportHeight) return@drawWithContent
         val first = visibleItems.first()
         val scrolled = (first.index * averageItemHeight - first.offset).coerceAtLeast(0f)
-        val verticalInset = 4.dp.toPx()
-        val trackHeight = (viewportHeight - verticalInset * 2).coerceAtLeast(0f)
-        if (trackHeight <= 0f) return@drawWithContent
-        val thumbHeight = max(trackHeight * viewportHeight / contentHeight, 36.dp.toPx())
-            .coerceAtMost(trackHeight)
-        val maxScroll = contentHeight - viewportHeight
-        val progress = if (maxScroll <= 0f) 0f else (scrolled / maxScroll).coerceIn(0f, 1f)
-        val thumbTop = verticalInset + (trackHeight - thumbHeight) * progress
-        val barWidth = width.toPx()
-        val x = size.width - barWidth - inset.toPx()
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(x, verticalInset),
-            size = Size(barWidth, trackHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = thumbColor,
-            topLeft = Offset(x, thumbTop),
-            size = Size(barWidth, thumbHeight),
-            cornerRadius = radius,
+        drawScrollbarThumb(
+            viewportHeight = viewportHeight,
+            contentHeight = contentHeight,
+            scrollPx = scrolled,
+            alpha = alpha.value,
         )
     }
 }
 
-
 /** [LazyGridState] 版：与 [LazyListState] 版同一算法，按可见网格项的平均高度估算总高度。 */
 @Composable
-fun Modifier.verticalScrollbar(
-    state: LazyGridState,
-    width: Dp = 3.dp,
-    inset: Dp = 2.dp,
-): Modifier {
-    val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f)
-    val thumbColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
+fun Modifier.verticalScrollbar(state: LazyGridState): Modifier {
+    val alpha = rememberScrollbarThumbAlpha(state.isScrollInProgress)
     return drawWithContent {
         drawContent()
         val layoutInfo = state.layoutInfo
@@ -161,28 +124,54 @@ fun Modifier.verticalScrollbar(
         if (contentHeight <= viewportHeight) return@drawWithContent
         val first = visibleItems.first()
         val scrolled = (first.row * averageLineHeight - first.offset.y).coerceAtLeast(0f)
-        val verticalInset = 4.dp.toPx()
-        val trackHeight = (viewportHeight - verticalInset * 2).coerceAtLeast(0f)
-        if (trackHeight <= 0f) return@drawWithContent
-        val thumbHeight = max(trackHeight * viewportHeight / contentHeight, 36.dp.toPx())
-            .coerceAtMost(trackHeight)
-        val maxScroll = contentHeight - viewportHeight
-        val progress = if (maxScroll <= 0f) 0f else (scrolled / maxScroll).coerceIn(0f, 1f)
-        val thumbTop = verticalInset + (trackHeight - thumbHeight) * progress
-        val barWidth = width.toPx()
-        val x = size.width - barWidth - inset.toPx()
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset(x, verticalInset),
-            size = Size(barWidth, trackHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = thumbColor,
-            topLeft = Offset(x, thumbTop),
-            size = Size(barWidth, thumbHeight),
-            cornerRadius = radius,
+        drawScrollbarThumb(
+            viewportHeight = viewportHeight,
+            contentHeight = contentHeight,
+            scrollPx = scrolled,
+            alpha = alpha.value,
         )
     }
+}
+
+/**
+ * 滚动条显隐状态机（编辑器同款时序）：滚动中 100ms 淡入，停手 1.2s 后 300ms 淡出。
+ * 只在滚动起停时重组（读 [scrolling]），淡入淡出过程读 [Animatable.value] 走绘制阶段，
+ * 不触发重组。
+ */
+@Composable
+private fun rememberScrollbarThumbAlpha(scrolling: Boolean): Animatable<Float, AnimationVector1D> {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(scrolling) {
+        if (scrolling) {
+            alpha.animateTo(1f, tween(FADE_IN_MS))
+        } else {
+            delay(FADE_IDLE_MS.toLong())
+            alpha.animateTo(0f, tween(FADE_OUT_MS))
+        }
+    }
+    return alpha
+}
+
+/** 编辑器同款 thumb 几何：比例高按 [THUMB_MIN_HEIGHT] 托底，贴右缘 [THUMB_EDGE_MARGIN]。 */
+private fun DrawScope.drawScrollbarThumb(
+    viewportHeight: Float,
+    contentHeight: Float,
+    scrollPx: Float,
+    alpha: Float,
+) {
+    if (alpha <= 0f || viewportHeight <= 0f || contentHeight <= viewportHeight) return
+    val thumbHeight = (viewportHeight * viewportHeight / contentHeight)
+        .coerceAtLeast(THUMB_MIN_HEIGHT.toPx())
+        .coerceAtMost(viewportHeight)
+    if (viewportHeight - thumbHeight <= 0f) return
+    val progress = (scrollPx / (contentHeight - viewportHeight)).coerceIn(0f, 1f)
+    val thumbTop = (viewportHeight - thumbHeight) * progress
+    val width = THUMB_WIDTH.toPx()
+    drawRoundRect(
+        color = THUMB_COLOR,
+        topLeft = Offset(size.width - width - THUMB_EDGE_MARGIN.toPx(), thumbTop),
+        size = Size(width, thumbHeight),
+        cornerRadius = CornerRadius(width / 2f, width / 2f),
+        alpha = alpha,
+    )
 }
