@@ -145,16 +145,9 @@ fun FileManagerEditorScreen(
                     navigationIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             BackNavigationIcon(onBack)
-                            // 与文件名同处导航区，显示在「config.yaml」标题左侧。
+                            // [mishka-custom] 字段整理按钮已按用户要求移到锚点面板按钮右旁（右侧 actions）
                             if (isYamlPath(relativePath)) {
-                                IconButton(onClick = { tidyConfig() }) {
-                                    Icon(
-                                        imageVector = AppSymbols.Sort1,
-                                        contentDescription = "整理配置字段顺序",
-                                        tint = MiuixTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                // [mishka-custom] 紧跟整理按钮；内容与基线一致时不显示
+                                // [mishka-custom] 内容与基线一致时不显示
                                 if (controller.isModified) {
                                     IconButton(onClick = { revertChanges() }) {
                                         Icon(
@@ -168,7 +161,7 @@ fun FileManagerEditorScreen(
                         }
                     },
                     actions = {
-                        // [mishka-custom] YAML 配置的入口按钮：配置表单（可视化）/ 锚点面板
+                        // [mishka-custom] YAML 配置的入口按钮：配置表单（可视化）/ 锚点面板 / 字段整理
                         if (isYamlPath(relativePath)) {
                             IconButton(onClick = { showFormPanel = true }) {
                                 Icon(
@@ -182,6 +175,14 @@ fun FileManagerEditorScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Link,
                                     contentDescription = "锚点面板",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                            // [mishka-custom] 字段整理：紧挨锚点面板按钮右旁（原先在顶栏左侧返回键旁）
+                            IconButton(onClick = { tidyConfig() }) {
+                                Icon(
+                                    imageVector = AppSymbols.Sort1,
+                                    contentDescription = "整理配置字段顺序",
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
                             }
