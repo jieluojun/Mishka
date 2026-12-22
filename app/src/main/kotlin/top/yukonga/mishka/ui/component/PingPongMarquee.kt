@@ -20,9 +20,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
@@ -52,7 +55,10 @@ private const val MARQUEE_DURATION_DEFAULT_MS = 6_000
  * mihomo_box 只给挂了 `is-overflow` 的节点开动画的策略）。
  */
 @Stable
-class MarqueeState internal constructor(private val density: Density) {
+class MarqueeState internal constructor(
+    private val density: Density,
+    private val textMeasurer: TextMeasurer,
+) {
 
     /** 单程滚动位移（px，含末尾留白）；0 = 不滚 */
     var shiftPx by mutableIntStateOf(0)
@@ -73,11 +79,17 @@ class MarqueeState internal constructor(private val density: Density) {
         }
         val containerWidth = result.size.width
         if (containerWidth <= 0) return
-        // usePrimaryDirection 下 text.length 处即整行前进量（总文本宽，与布局方向无关）
-        val fullWidth = result.getHorizontalPosition(
-            result.layoutInput.text.length,
-            usePrimaryDirection = true,
-        )
+        // 完整宽度必须无界重测：溢出布局上 getHorizontalPosition(text.length) 返回的是被夹到
+        // 容器宽的值，位移会算成 0 / 算小——动画不启动或滚不到位，尾部直接缺字。layoutInput.style
+        // 就是本次布局真正用的样式，用同一个 TextMeasurer 无界量一次，量到的才是真实文本宽。
+        val fullWidth = textMeasurer.measure(
+            text = result.layoutInput.text,
+            style = result.layoutInput.style,
+            constraints = Constraints(maxWidth = Constraints.Infinity),
+            overflow = TextOverflow.Clip,
+            softWrap = false,
+            maxLines = 1,
+        ).size.width
         val distancePx = fullWidth - containerWidth
         if (distancePx <= OVERFLOW_EPSILON_PX) {
             if (shiftPx != 0) shiftPx = 0
@@ -97,7 +109,8 @@ class MarqueeState internal constructor(private val density: Density) {
 @Composable
 fun rememberMarqueeState(): MarqueeState {
     val density = LocalDensity.current
-    return remember(density) { MarqueeState(density) }
+    val textMeasurer = rememberTextMeasurer()
+    return remember(density, textMeasurer) { MarqueeState(density, textMeasurer) }
 }
 
 /**
@@ -137,8 +150,10 @@ fun Modifier.pingPongMarquee(state: MarqueeState, initialDelayMillis: Int = 0): 
 }
 
 /**
- * 带 ping-pong 跑马灯的单行文字：放得下原样显示（与省略号视觉一致），溢出后左右来回滚动。
- * 默认 `overflow = Clip` 是必须的——省略号截断量出来的宽度是被裁过的，度量会失真。
+ * 带 ping-pong 跑马灯的单行文字：放得下原样显示，溢出后左右来回滚动。
+ *
+ * `overflow` 按 [MarqueeState.active] 切换：滚动中用 `Clip`（省略号会把要滚的字在布局期就裁掉），
+ * 未激活时退回 `Ellipsis`——即便度量失败也只会看到省略号，绝不会无声缺字。
  */
 @Composable
 fun PingPongMarqueeText(
@@ -160,7 +175,7 @@ fun PingPongMarqueeText(
         fontFamily = fontFamily,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Clip,
+        overflow = if (state.active) TextOverflow.Clip else TextOverflow.Ellipsis,
         onTextLayout = { state.onTextLayout(it) },
     )
 }
